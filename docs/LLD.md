@@ -26,7 +26,8 @@ app/
   inference.py         Predictor: orchestration, deadlines, isolation               §9
   streaming.py         WS /ws/analyze session state machine                         §10
   errors.py            Problem details (RFC 9457) and exception handlers             §9.4
-  observability.py     JSON logging, request-ID middleware, StageTimer              §14
+  observability.py     JSON logging, request-ID middleware                          §14
+  timing.py            StageTimer, shared by inference and the API                   §14
   metrics.py           MetricsRegistry: rolling window + counters, GET /stats       §15
   static/              index.html, app.js, pcm-worklet.js, styles.css               §11
                        portal.html, portal.js (metrics portal)                      §15
@@ -331,8 +332,19 @@ class Predictor:
     def ready(self) -> bool
     def analyze(self, raw: bytes) -> AnalysisResult          # sync; runs in a worker thread
     def analyze_wave(self, w: Waveform) -> AnalysisResult     # used by streaming and eval
+    def analyze_detailed(self, raw: bytes) -> tuple[AnalysisResult, Details]
+    def analyze_wave_detailed(self, w: Waveform) -> tuple[AnalysisResult, Details]
     def close(self) -> None
+
+@dataclass(frozen=True, slots=True)
+class Details:                      # amendment A-005: for the eval harness and the streaming EMA
+    gender: AttributeProbs | None
+    age_bracket: AttributeProbs | None
+    language: AttributeProbs | None
+    age_years: float | None
 ```
+
+`analyze()` and `analyze_wave()` call the `*_detailed` variants and drop `Details`. The eval harness uses the probability vectors for the Brier score and ECE, and `age_years` for the age MAE. The streaming session averages the vectors (EMA) before calling `decide()`.
 
 `load()` does the following: `torch.set_num_threads(TORCH_THREADS)`, load the Silero VAD (ONNX), load the estimators, quantise, run a warm-up forward pass on each, then `ready = True`. A failure is logged at `CRITICAL` and leaves `ready = False`, so `/readyz` returns 503 and the container healthcheck fails visibly.
 
@@ -484,7 +496,7 @@ class StreamSession:
 
 ## 12. Dependencies
 
-Additions to `requirements.txt`. Exact pins are resolved in P0 with `pip freeze` on Python 3.12.
+Additions to `requirements.txt`, pinned there and resolved in P0 on **Python 3.11**: torch 2.15.0 and torchaudio 2.11.1 (CPU), transformers 5.27.1, speechbrain 1.1.2, silero-vad 6.3, av 18.1.1, scipy 1.17.1, pydantic-settings 2.16.4, httpx 0.29.0, PyYAML 6.0.5, jsonschema 4.26.0, huggingface_hub 2.7.0.
 
 | Package | Why |
 |---|---|
@@ -494,7 +506,8 @@ Additions to `requirements.txt`. Exact pins are resolved in P0 with `pip freeze`
 | `silero-vad>=5.1` | VAD with the ONNX model bundled in the wheel |
 | `av` | In-memory decoding with bundled FFmpeg |
 | `scipy` | Butterworth high-pass, `resample_poly` |
-| `librosa` | `yin` F0 for the pitch fallback (*deferred*; leave it out of the 3-hour build, which also removes the numba dependency) |
+| `librosa` | `yin` F0 for the pitch fallback. **Not installed** in the 3-hour build (fallback deferred), which also removes numba |
+| `pyarrow` (eval only, `requirements-eval.txt`) | Read the Common Voice 17 parquet shards (PLAN §12 A-002) |
 | `pydantic-settings` | `Settings` |
 | `httpx` | Required by `fastapi.testclient` (missing from the skeleton) |
 | `pyyaml`, `jsonschema` (test only) | Validate responses against `openapi.yaml` (OpenAPI 3.1 schemas are JSON Schema 2020-12) |
@@ -508,14 +521,14 @@ The system `ffmpeg` apt package is no longer needed, because PyAV ships its own 
 | `scripts/download_models.py` | `python -m scripts.download_models --dest /models` | `huggingface_hub.snapshot_download` for both repos, at pinned revisions (commit SHAs set in P0); prints sizes and SHA-256 sums; run in a Docker build layer |
 | `scripts/bench.py` | `python -m scripts.bench --clip samples/sample.wav --runs 50 [--int8/--fp32] [--sequential]` | Prints p50/p95 per stage and end to end; writes nothing. **3-hour build:** a ~20-line timing loop without flags. |
 | `scripts/ws_client.py` | `python -m scripts.ws_client samples/sample.wav [--url ws://localhost:8000/ws/analyze]` | Streams a WAV file as 100 ms PCM16 frames and prints each partial and the final result (it stands in for the deferred UI live mode) |
-| `scripts/eval.py` | see [EVALUATION.md](EVALUATION.md) | in-process `Predictor.analyze_wave()` or `--target http://…` |
+| `scripts/eval.py` | see [EVALUATION.md](EVALUATION.md) | in-process `Predictor.analyze_detailed()` or `--target http://…` |
 | `scripts/smoke.py` | `python -m scripts.smoke [--load-only]` | Loads every model. Without `--load-only`, it also POSTs a generated clip through `TestClient` and validates the response against `openapi.yaml`. Used in the Docker build and the offline check (TC-D2). |
 
 ## 14. Observability (`app/observability.py`)
 
 - **Logging:** stdlib `logging` with a JSON formatter writing to stdout, one line per event. Uvicorn's access log is replaced by `analyze.done`.
 - **Request ID:** middleware accepts an inbound `X-Request-ID` matching `^[A-Za-z0-9._-]{1,64}$`, otherwise generates `uuid4().hex`. It stores the ID in a `contextvars` variable and echoes it in the response header and problem bodies.
-- **`StageTimer`:** a context manager that records milliseconds per stage. It produces both the log field `timings_ms` and the `Server-Timing` header (`decode;dur=14, quality;dur=12, age_gender;dur=168, language;dur=61, total;dur=214`).
+- **`StageTimer`** (`app/timing.py`): a context manager, `with timer("decode"):`, that records milliseconds per stage. It produces both the log field `timings_ms` and the `Server-Timing` header (`decode;dur=14, quality;dur=12, age_gender;dur=168, language;dur=61, total;dur=214`).
 
 Example `analyze.done` line (no audio, and no predictions unless `LOG_PREDICTIONS=true`):
 

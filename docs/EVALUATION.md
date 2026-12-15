@@ -16,6 +16,7 @@
 | Source | Use | How it is obtained |
 |---|---|---|
 | **Mozilla Common Voice** (CC0) | gender, age decade, locale | Download a locale or release manually from Mozilla (terms must be accepted). The harness reads the extracted folder: `<split>.tsv` + `clips/*.mp3`. |
+| **Common Voice 17 parquet mirror** (`fixie-ai/common_voice_17_0`, CC0, ungated) | gender, age decade, locale | **Used for this build** ([PLAN §12 A-002](PLAN.md#a-002-evaluation-data)): the `test-00000` shard for English (863 clips) and for French, German and Spanish (~2,000 each), under `data/cv17/`, read with `--cv-parquet`; MP3 bytes are decoded in memory |
 | Generic CSV manifest | any labelled audio (for example FLEURS for more languages, or in-house call samples) | `path,gender,age_bracket,age_years,language,accent,speaker_id` with every label column optional |
 | Noise corpus (optional, e.g. MUSAN, CC BY 4.0) | realistic babble and street noise | `--noise-dir`; without it, synthetic pink and brown noise is used |
 
@@ -100,7 +101,7 @@ Every augmentation is a separate slice in the report.
 
 ```bash
 python -m scripts.eval \
-  --cv-dir data/cv-corpus/en --split test \
+  --cv-parquet data/cv17/en/test-00000-of-00019.parquet data/cv17/fr/test-00000-of-00008.parquet \
   --limit 600 --balance gender --seed 13 \
   --attributes gender,age,language \
   --augment none,snr10,snr5,telephony,opus \
@@ -110,7 +111,7 @@ python -m scripts.eval \
 
 | Flag | Default | Notes |
 |---|---|---|
-| `--cv-dir` / `--manifest` | one required | |
+| `--cv-parquet` / `--cv-dir` / `--manifest` | one required | this build uses the parquet shards |
 | `--split` | `test` | CV TSV name |
 | `--target` | in-process | `http://host:8000` evaluates a running service over HTTP, including the transport |
 | `--workers` | 1 | In-process concurrency (keep at 1 for latency numbers) |

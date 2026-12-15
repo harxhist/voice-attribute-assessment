@@ -217,10 +217,10 @@ Thresholds are configurable and tuned with the eval harness. The canonical value
 
 ```mermaid
 flowchart LR
-  subgraph IMG["Docker image: python 3.12-slim"]
+  subgraph IMG["Docker image: python 3.11-slim"]
     L1["OS layer, non-root user"]
     L2["pip layer: CPU torch, speechbrain, transformers, av, silero-vad"]
-    L3["weights layer: /models, about 0.5 GB, read-only"]
+    L3["weights layer: /models, about 0.43 GB, read-only"]
     L4["app layer: app/, scripts/, static UI"]
   end
   subgraph RUN["docker compose service: api"]

@@ -1,6 +1,6 @@
 # Implementation Plan: Caller Attribute Inference Service
 
-> **Status:** approved in Plan Canvas on 2026-12-15 · **Date:** 2026-12-15 · **Time box: 3 h** (cut from 6 h at the reviewer's request) · **Metrics portal added** at the reviewer's request
+> **Status:** approved in Plan Canvas on 2026-12-15, **amended** the same day (§12) · **Time box: 3 h** (cut from 6 h at the reviewer's request) · **Metrics portal added** at the reviewer's request
 >
 > Companion docs: [HLD](HLD.md) · [LLD](LLD.md) · [API contract](contract/API_CONTRACT.md) · [Metrics](METRICS.md) · [ADRs](adr/README.md) · [Evaluation](EVALUATION.md) · [Test plan](TEST_PLAN.md) · [Operations](OPERATIONS.md) · [Privacy](PRIVACY.md) · [Traceability](REQUIREMENTS.md)
 
@@ -254,3 +254,76 @@ Hand-offs:
 | 5 | Confidence of `unknown` | **Always `0.0`**, enforced by the schema | It gives consumers a single rule ("`unknown` means do not personalise") and no ambiguous half-numbers. The rejected top-class probability goes to the portal's histograms instead. |
 | 6 | 8 kHz telephony | **Flag `degraded` by default (×0.8 confidence), with reason `narrowband`** | Both models were trained on wideband audio, so until accuracy on narrowband is *measured*, the honest default is the conservative one. The portal shows the `narrowband` share. Once the telephony eval slice shows accuracy holds, set `NARROWBAND_HZ=0`. |
 | 7 | Portal and `/stats` access | **Same port, behind `PORTAL_ENABLED` (default `true`); set it to `false` in production or gate `/portal`, `/stats` and `/reports/*` at the gateway** | A second port would need a second server and more compose wiring for little gain. The data is aggregates only. A flag gives operators a one-line off switch, and gateway path rules are how production would restrict it anyway. When disabled, the routes return 404 `not-found`. |
+
+## 12. Amendments since approval
+
+The approved text above is unchanged. Where an amendment differs from it, the amendment wins.
+
+### A-001: AI workflow: OpenCode implements on the Dialflo gateway, Claude plans and reviews
+
+The README says to use the provided key for AI work. All implementation runs through **`gemini-4-hydrogen` on the Dialflo gateway**, driven by OpenCode. The decision is [ADR-0012](adr/0012-opencode-on-dialflo-gateway.md).
+
+| Role | Who | Does |
+|---|---|---|
+| Owner | the human | sets priorities, answers questions, holds the key |
+| Planner and reviewer | Claude Code | writes the docs, contract and tickets; reviews every diff cold; reruns the tests and the real-model checks; commits locally after review |
+| Implementer | OpenCode on `dialflo/gemini-4-hydrogen` | one ticket at a time per lane; never commits, and never edits `docs/`, `AGENTS.md` or `opencode.json` |
+
+How it runs:
+- **`AGENTS.md`** sets the rules, file ownership per lane and the report format.
+- **`opencode.json`** defines the `dialflo` provider (`https://llm-gateway.dialflo.ai/v1`, key from `{env:GEMINI_API_KEY}`), a shell allow-list, and edit denials for `docs/`.
+- **A loop wrapper** (`oc.sh`) exports the main checkout's `.env` into OpenCode's process only, runs `opencode run --standalone --auto`, and saves each ticket's report.
+- **The key never enters** the repo, config files, logs or tickets. It expires about 6 h after first use; on expiry the work stops and the owner is asked for a new key.
+
+| Ticket | Phase | Lane | Status |
+|---|---|---|---|
+| T1 shared scaffold | P0 | (before the lanes) | done, `f06a1d0` (built on another model before the switch to the gateway; reviewed and fixed) |
+| T2 decode + quality gate | P1 | A | running |
+| T4 estimators + calibration + Predictor | P2 | B | running |
+| T3 API contract, errors, logs | P3 | A | queued |
+| T6 record/upload UI | P4 | B | queued |
+| T5 metrics registry, `/stats`, `/reports`, Docker | P5 | A | queued |
+| T8 bench, eval and load reports | P6 | B | queued |
+| T7 WebSocket streaming | P7 | A | queued |
+| T9 metrics portal | P9 | B | queued |
+| README, Docker run, final verification | P8 | Claude | queued |
+
+**Review gate for every ticket:**
+1. Read the whole diff.
+2. Run the ticket's "Done when" commands myself.
+3. Run `pytest -m "not models"` and the `models` tests on the real speech clips.
+4. Check responses against `openapi.yaml`.
+5. Commit, recording "implemented by OpenCode" and any reviewer fixes.
+
+### A-002: Evaluation data
+
+The eval uses Mozilla Common Voice 17 (CC0) from the ungated Hugging Face mirror `fixie-ai/common_voice_17_0`. It is parquet, with MP3 bytes plus `age`, `gender`, `locale` and `client_id`. The shards are the English `test-00000` (863 clips, for gender, age and language) and the `test-00000` shard for each of French, German and Spanish (about 2,000 clips each, for language). They are stored under `data/cv17/`, which is git-ignored. The harness gains `--cv-parquet`; the CV-folder and manifest inputs stay. See [EVALUATION §2](EVALUATION.md#2-datasets).
+
+### A-003: Test speech clips
+
+The `samples/*.wav` files are macOS text-to-speech voices:
+- en-US female (also used as `sample.wav`), en-GB male, en-IN male, hi-IN female and fr-FR male
+- `sample.webm` (Opus) and `sample_8k_mulaw.wav` (telephony)
+
+They are synthetic, so they prove the pipeline end to end and give a sanity check on gender and language. They are **not** evidence of accuracy; that comes from Common Voice. The README says "we don't ship audio", so they are not committed; `scripts/make_samples.sh` regenerates them.
+
+### A-004: Runtime corrections
+
+- **Python 3.11** for both the local venv and a `python:3.11-slim` image.
+- **Pinned versions** in `requirements.txt`: torch 2.15.0 (CPU), transformers 5.27.1, speechbrain 1.1.2, silero-vad 6.3, av 18.1.1.
+- **librosa is not installed** (the pitch fallback is deferred), so no numba cache setting is needed.
+- **Age/gender weights are downloaded as safetensors only.** Weights total about 430 MB instead of about 0.8 GB.
+- **pyarrow is eval-only**, in `requirements-eval.txt`.
+
+### A-005: Predictor API addition
+
+- `analyze_detailed(raw)` and `analyze_wave_detailed(w)` return `(AnalysisResult, Details)`, carrying the per-attribute probability vectors and the regressed age. The eval harness (Brier score, ECE, age MAE) and the streaming EMA use them.
+- `StageTimer` lives in `app/timing.py`, shared by the inference and API code, not in `observability.py`.
+
+[LLD §9.1 and §14](LLD.md#91-predictor-appinferencepy) are updated to match.
+
+### A-006: Schedule and risk
+
+- **The 3-hour clock restarts** at the T2/T4 relaunch on the gateway; the provider setup before that is outside the box.
+- **New risk: the assessment key expires** about 6 h after first use, or hits its budget. Likelihood medium, impact high. Mitigation: at most two lanes, short tickets, the wrapper flags 401/402/429/expiry, and the work stops to ask the owner for a new key; it never switches providers silently.
+- **Implementer quality risk:** every claim OpenCode makes is re-verified by the reviewer before commit (review gate above).

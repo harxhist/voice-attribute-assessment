@@ -5,9 +5,10 @@
 ## 1. Run locally (without Docker)
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
+pip install -r requirements-eval.txt          # eval harness only (pyarrow)
 python -m scripts.download_models --dest ./models
 MODEL_DIR=./models uvicorn app.main:app --reload     # http://localhost:8000
 ```
@@ -17,7 +18,7 @@ MODEL_DIR=./models uvicorn app.main:app --reload     # http://localhost:8000
 ### 2.1 Dockerfile (target shape)
 
 ```dockerfile
-FROM python:3.12-slim
+FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY requirements.txt .
@@ -31,14 +32,14 @@ RUN MODEL_DIR=/models python -m scripts.smoke --load-only     # fail the build i
 RUN useradd --system --uid 10001 app
 USER app
 ENV MODEL_DIR=/models HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 \
-    NUMBA_CACHE_DIR=/tmp/numba XDG_CACHE_HOME=/tmp/.cache HOME=/tmp
+    XDG_CACHE_HOME=/tmp/.cache HOME=/tmp REPORTS_DIR=/app/reports
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=3 \
   CMD python -c "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz',timeout=2).status==200 else 1)"
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]
 ```
 
-- `NUMBA_CACHE_DIR` matters: librosa's numba-JIT functions use `cache=True`, which fails on a read-only filesystem unless the cache points at a writable `tmpfs`.
+- librosa (and so numba) is not installed in the 3-hour build, so no JIT cache directory is needed on the read-only filesystem ([PLAN §12 A-004](PLAN.md#a-004-runtime-corrections)). If the deferred pitch fallback is added, set `NUMBA_CACHE_DIR=/tmp/numba`.
 - The system `ffmpeg` apt package is removed, because PyAV bundles its own FFmpeg ([ADR-0004](adr/0004-in-memory-decoding-pyav.md)).
 
 ### 2.2 docker-compose.yml (target shape)
@@ -125,7 +126,7 @@ Startup timeline: process up in about 1 s, then models load and warm up for abou
 
   ```bash
   python -m scripts.bench --clip samples/sample.wav --runs 30            # reports/bench-latest.json
-  python -m scripts.eval --cv-dir data/cv/en --split test --limit 200     # reports/eval-latest.json
+  python -m scripts.eval --cv-parquet data/cv17/*/test-00000-*.parquet --limit 400   # reports/eval-latest.json
   python -m scripts.loadgen --clip samples/sample.wav --requests 50       # reports/load-latest.json (service must be running)
   ```
 
@@ -145,7 +146,6 @@ Startup timeline: process up in about 1 s, then models load and warm up for abou
 | p95 above 500 ms | Thread oversubscription or fp32 | Check `TORCH_THREADS × MAX_CONCURRENCY ≤ cpus`; set `QUANTIZE_INT8=true`; lower `ANALYSIS_WINDOW_S` to 5 |
 | Every result `insufficient` | Mic muted, wrong input device, or 8-bit/silent upload | Check `level_dbfs` and `voiced_s` in the log |
 | Safari recordings show `decode_error` | MP4 variant not supported by the pinned PyAV | Upgrade PyAV; test with TC-A1 `mp4_aac` |
-| `RuntimeError: cannot cache function` at startup | numba cache on a read-only FS | Make sure `NUMBA_CACHE_DIR=/tmp/numba` is set |
 | `/readyz` stuck at 503 | Weights missing or HF revision mismatch | Check `startup.models_failed`; rebuild the image |
 | The mic button does nothing | Page not in a secure context | Use `http://localhost` or HTTPS |
 | Language often `unknown` for Hinglish | Code-switching flattens the posterior | Expected behaviour; consider `LANGUAGE_CANDIDATES=en,hi` |

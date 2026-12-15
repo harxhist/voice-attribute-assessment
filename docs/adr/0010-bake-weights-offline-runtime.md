@@ -10,7 +10,7 @@
 
 ## Decision
 
-A Docker build step runs `python -m scripts.download_models --dest /models`. It uses `huggingface_hub.snapshot_download` for the two HF repos (audeering age/gender, SpeechBrain VoxLingua107), **pinned to commit SHAs** chosen in P0. Silero VAD ships inside its pip wheel. The build ends with a smoke load of every model. At runtime the container sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` and `HF_HUB_DISABLE_TELEMETRY=1`, and mounts `/models` read-only as part of the image.
+A Docker build step runs `python -m scripts.download_models --dest /models`. It uses `huggingface_hub.snapshot_download` for the two HF repos (audeering age/gender, SpeechBrain VoxLingua107), **pinned to commit SHAs** chosen in P0, downloading only what the service loads (safetensors, not the duplicate `pytorch_model.bin`; about 430 MB of weights in total). Silero VAD ships inside its pip wheel. The build ends with a smoke load of every model. At runtime the container sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` and `HF_HUB_DISABLE_TELEMETRY=1`, and mounts `/models` read-only as part of the image.
 
 Install CPU-only torch from the PyTorch CPU index so the image does not carry CUDA libraries.
 

@@ -12,7 +12,7 @@ Planning and design documents for the Dialflo voice-attribute assessment: gender
 | 4 | [LLD.md](LLD.md) | Modules, types, algorithms, thresholds, configuration, UI, streaming internals |
 | 5 | [contract/API_CONTRACT.md](contract/API_CONTRACT.md) | What the API promises; [openapi.yaml](contract/openapi.yaml) and [asyncapi.yaml](contract/asyncapi.yaml) are authoritative |
 | 6 | [METRICS.md](METRICS.md) | Every metric that quantifies the pipeline (latency, quality, accuracy, calibration, load), its target and the decision it justifies; the `/portal` design |
-| 7 | [adr/](adr/README.md) | Eleven decision records: the alternatives and why they were rejected |
+| 7 | [adr/](adr/README.md) | Twelve decision records: the alternatives and why they were rejected |
 | 8 | [EVALUATION.md](EVALUATION.md) | Eval harness: datasets, label mapping, metrics, calibration fitting |
 | 9 | [TEST_PLAN.md](TEST_PLAN.md) | Test strategy and case list per phase |
 | 10 | [OPERATIONS.md](OPERATIONS.md) | Docker, configuration, health, portal, failure matrix, troubleshooting |
@@ -22,6 +22,7 @@ Planning and design documents for the Dialflo voice-attribute assessment: gender
 
 - **Status:** every doc is *proposed* until the plan is approved, then *accepted*.
 - **(P0)** marks a value the spike checks and may change. The final number goes into the relevant ADR.
+- **Amendments** after the plan was approved are in [PLAN §12](PLAN.md#12-amendments-since-approval): how the build is done (OpenCode on the Dialflo gateway), eval data, sample clips and runtime corrections.
 - **Deferred** marks parts of the target design that are fully specified but not built in the 3-hour core. [PLAN §2](PLAN.md#2-scope-for-the-3-hour-build) gives the back-fill order.
 - Diagrams are Mermaid and render on GitHub and in Plan Canvas.
 - Contract changes follow [API_CONTRACT §7](contract/API_CONTRACT.md#7-versioning-and-change-policy): change the YAML first, then the code.
