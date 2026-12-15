@@ -1,6 +1,6 @@
 # Implementation Plan: Caller Attribute Inference Service
 
-> **Status:** approved in Plan Canvas on 2026-12-15, **amended** the same day (§12) · **Time box: 3 h** (cut from 6 h at the reviewer's request) · **Metrics portal added** at the reviewer's request
+> **Status:** approved in Plan Canvas on 2026-12-15; **amendments (§12) approved** the same day · **Time box: 3 h** (cut from 6 h at the reviewer's request) · **Metrics portal added** at the reviewer's request
 >
 > Companion docs: [HLD](HLD.md) · [LLD](LLD.md) · [API contract](contract/API_CONTRACT.md) · [Metrics](METRICS.md) · [ADRs](adr/README.md) · [Evaluation](EVALUATION.md) · [Test plan](TEST_PLAN.md) · [Operations](OPERATIONS.md) · [Privacy](PRIVACY.md) · [Traceability](REQUIREMENTS.md)
 
@@ -278,9 +278,9 @@ How it runs:
 | Ticket | Phase | Lane | Status |
 |---|---|---|---|
 | T1 shared scaffold | P0 | (before the lanes) | done, `f06a1d0` (built on another model before the switch to the gateway; reviewed and fixed) |
-| T2 decode + quality gate | P1 | A | running |
+| T2 decode + quality gate | P1 | A | done, `899ced7` |
 | T4 estimators + calibration + Predictor | P2 | B | running |
-| T3 API contract, errors, logs | P3 | A | queued |
+| T3 API contract, errors, logs | P3 | A | running |
 | T6 record/upload UI | P4 | B | queued |
 | T5 metrics registry, `/stats`, `/reports`, Docker | P5 | A | queued |
 | T8 bench, eval and load reports | P6 | B | queued |
