@@ -6,7 +6,7 @@
     "main": {
       "description": "Implements one ticket at a time for the caller attribute inference service",
       "mode": "primary",
-      "model": "opencode/big-pickle",
+      "model": "opencode-go/glm-5.3",
       "permission": {
         "bash": {
           "*": "deny",
