@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import os
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -53,6 +54,15 @@ class Settings(BaseSettings):
     queue_timeout_ms: int = Field(default=1000, validation_alias=AliasChoices("QUEUE_TIMEOUT_MS", "queue_timeout_ms"))
     inference_timeout_ms: int = Field(default=1500, validation_alias=AliasChoices("INFERENCE_TIMEOUT_MS", "inference_timeout_ms"))
     enable_accent: bool = Field(default=False, validation_alias=AliasChoices("ENABLE_ACCENT", "enable_accent"))
+
+    # Inference backend (PLAN §12 A-007; gemini goes through the Dialflo LLM
+    # gateway and falls back to the local estimators on any gateway problem).
+    # The API key comes from the process environment only: no env_file.
+    inference_backend: Literal["local", "gemini"] = Field(default="local", validation_alias=AliasChoices("INFERENCE_BACKEND", "inference_backend"))
+    gemini_api_key: str = Field(default="", validation_alias=AliasChoices("GEMINI_API_KEY", "gemini_api_key"))
+    gemini_base_url: str = Field(default="https://llm-gateway.dialflo.ai", validation_alias=AliasChoices("GOOGLE_GEMINI_BASE_URL", "gemini_base_url"))
+    gemini_model: str = Field(default="gemini-4-hydrogen", validation_alias=AliasChoices("GEMINI_MODEL", "gemini_model"))
+    gemini_timeout_ms: int = Field(default=15000, validation_alias=AliasChoices("GEMINI_TIMEOUT_MS", "gemini_timeout_ms"))
 
     # Logging / privacy
     log_level: str = Field(default="INFO", validation_alias=AliasChoices("LOG_LEVEL", "log_level"))

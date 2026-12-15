@@ -25,6 +25,7 @@ from app.calibration import (
 )
 from app.config import Settings, get_settings
 from app.estimators.base import Estimator
+from app.estimators.gemini import GeminiError, GeminiEstimator
 from app.models import AgeBracketAttribute, GenderAttribute, LanguageAttribute
 from app.timing import StageTimer
 from app.types import (
@@ -80,6 +81,7 @@ class Predictor:
         *,
         estimators: Sequence[Estimator] | None = None,
         vad: Any = None,
+        gemini: GeminiEstimator | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         if calibration is None:
@@ -102,6 +104,12 @@ class Predictor:
             self._estimators = tuple(estimators)
 
         self._vad = vad
+        self._injected_gemini = gemini
+        self._gemini: GeminiEstimator | None = None
+        # The backend actually in effect: corrected to "local" in load() when
+        # gemini is requested but cannot be activated (e.g. missing key).
+        self.backend: str = self._settings.inference_backend
+        self.gemini_fallbacks: int = 0
         self._ready = False
         self.load_ms: dict[str, int] = {}
         self.estimator_errors: int = 0
@@ -119,6 +127,8 @@ class Predictor:
         """Load VAD and estimators, warm them up, and mark predictor ready."""
         self._ready = False
         self.load_ms = {}
+        self.backend = self._settings.inference_backend
+        self._gemini = None
         try:
             import torch
 
@@ -139,6 +149,25 @@ class Predictor:
                 est.load(self._settings.model_dir, self._settings)
                 est.warmup()
                 self.load_ms[est.name] = int((perf_counter() - t0) * 1000)
+
+            # The local estimators stay loaded in gemini mode: they are the
+            # fallback for every gateway problem (PLAN §12 A-007).
+            if self._settings.inference_backend == "gemini":
+                gem = self._injected_gemini or GeminiEstimator()
+                t0 = perf_counter()
+                try:
+                    gem.load(self._settings.model_dir, self._settings)
+                    gem.warmup()
+                except GeminiError as exc:
+                    self.backend = "local"
+                    log.warning(
+                        "gemini.load_failed",
+                        extra={"estimator": "gemini", "error_type": type(exc).__name__},
+                    )
+                else:
+                    self.load_ms["gemini"] = int((perf_counter() - t0) * 1000)
+                    self._gemini = gem
+                    self.backend = "gemini"
 
             self._ready = True
             log.info("startup.models_loaded", extra={"load_ms": dict(self.load_ms)})
@@ -191,6 +220,71 @@ class Predictor:
         if q.label == "insufficient":
             return AnalysisResult.all_unknown(q, timer), Details()
 
+        if self._gemini is not None:
+            gemini_out = self._try_gemini(q, timer)
+            if gemini_out is not None:
+                return gemini_out
+            # The gateway failed or timed out: run the local path below.
+
+        return self._run_local(q, timer)
+
+    def _try_gemini(
+        self, q: QualityReport, timer: StageTimer
+    ) -> tuple[AnalysisResult, Details] | None:
+        """Try the Gemini backend; None means the local path must run instead."""
+        assert self._gemini is not None
+        fut = self._pool.submit(self._gemini.estimate, q.speech, self._settings.target_sr)
+        try:
+            with timer("gemini"):
+                probs = fut.result(timeout=self._settings.gemini_timeout_ms / 1000.0)
+        except FuturesTimeout:
+            self._record_fallback("timeout")
+            return None
+        except Exception as exc:
+            self._record_fallback(type(exc).__name__)
+            return None
+
+        # Same decide() policy as the local path: degraded cap and thresholds.
+        with timer("policy"):
+            gender_attr = decide(
+                probs["gender"], q.label, self._settings.gender_min_conf, self._settings
+            )
+            age_attr = decide(
+                probs["age_bracket"], q.label, self._settings.age_min_conf, self._settings
+            )
+            lang_attr = decide(
+                probs["language"], q.label, self._settings.language_min_conf, self._settings
+            )
+
+        assert isinstance(gender_attr, GenderAttribute)
+        assert isinstance(age_attr, AgeBracketAttribute)
+        assert isinstance(lang_attr, LanguageAttribute)
+
+        result = AnalysisResult(
+            gender=gender_attr,
+            age_bracket=age_attr,
+            language=lang_attr,
+            quality=q,
+            timings_ms=timer.as_dict(),
+        )
+        details = Details(
+            gender=probs["gender"],
+            age_bracket=probs["age_bracket"],
+            language=probs["language"],
+        )
+        return result, details
+
+    def _record_fallback(self, error_type: str) -> None:
+        with self._counter_lock:
+            self.gemini_fallbacks += 1
+        log.warning(
+            "gemini.fallback", extra={"estimator": "gemini", "error_type": error_type}
+        )
+
+    def _run_local(
+        self, q: QualityReport, timer: StageTimer
+    ) -> tuple[AnalysisResult, Details]:
+        """Run the local estimators under the inference deadline and decide."""
         raws: dict[str, object] = {}
         t_submit = perf_counter()
         futures = {
@@ -267,3 +361,5 @@ class Predictor:
     def close(self) -> None:
         """Shut down the estimator worker pool without blocking on hung tasks."""
         self._pool.shutdown(wait=False, cancel_futures=True)
+        if self._gemini is not None:
+            self._gemini.close()
