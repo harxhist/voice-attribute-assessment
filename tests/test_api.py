@@ -100,6 +100,8 @@ class FakePredictor:
         self.auto_ready = auto_ready
         self.ready = False
         self.load_ms: dict[str, int] = {}
+        self.estimator_errors = 0
+        self.estimator_timeouts = 0
         self.closed = False
         self.calls = 0
 

@@ -1,0 +1,9 @@
+.venv
+models
+data
+reports
+samples
+.git
+__pycache__
+.pytest_cache
+.claude

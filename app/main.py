@@ -1,13 +1,15 @@
-"""FastAPI app factory: POST /analyze, /healthz, /readyz, static UI mount.
+"""FastAPI app factory: POST /analyze, /healthz, /readyz, metrics routes, static UI mount.
 
-See docs/LLD.md §9.2–§9.3 and §14. The Predictor contract is in LLD §9.1
-(`Predictor(settings)`, `.load()`, `.ready`, `.analyze(raw)`, `.close()`,
-`.load_ms`); tests inject a fake with the same surface via
+See docs/LLD.md §9.2–§9.3 (API layer), §15.3 (metrics routes) and §14. The
+Predictor contract is in LLD §9.1 (`Predictor(settings)`, `.load()`, `.ready`,
+`.analyze(raw)`, `.close()`, `.load_ms`, `.estimator_errors`,
+`.estimator_timeouts`); tests inject a fake with the same surface via
 `create_app(predictor=...)`.
 
 Privacy (ADR-0008): uploaded audio lives only for the duration of the
 request — decoded from memory, never written to disk, dropped (`del raw`)
-as soon as inference returns, and never logged.
+as soon as inference returns, and never logged. The metrics window carries
+numbers and enums only (LLD §15.1).
 """
 
 from __future__ import annotations
@@ -18,27 +20,52 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from time import perf_counter
-from typing import Any, AsyncIterator
+from time import monotonic, perf_counter
+from typing import Any, AsyncIterator, Literal
 
 import anyio
 from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.formparsers import MultiPartParser
 
 from app.config import Settings, get_settings
 from app.errors import ProblemError, register_exception_handlers
 from app.inference import Predictor
+from app.metrics import MetricsRegistry, build_record
 from app.models import AnalyzeResponse
-from app.observability import RequestIdMiddleware, configure_logging
+from app.observability import (
+    MetricsMiddleware,
+    RequestIdMiddleware,
+    configure_logging,
+    log_analyze_done,
+)
 from app.timing import StageTimer
-from app.types import AnalysisResult, QualityReport
+from app.types import AnalysisResult
 
 log = logging.getLogger(__name__)
 
 _CHUNK_BYTES = 64 * 1024
 _MB = 2**20
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
+#: Captured at import: the closest stdlib proxy for process start, used for
+#: the `time_to_ready_ms` metric (LLD §15.1).
+_PROCESS_START = monotonic()
+
+#: The only report names `/reports/{name}` accepts (openapi.yaml enum).
+_REPORT_NAMES = (
+    "bench-latest.json",
+    "eval-latest.json",
+    "eval-gemini-latest.json",
+    "load-latest.json",
+)
+ReportName = Literal[_REPORT_NAMES]
+_REPORT_COMMANDS: dict[str, str] = {
+    "bench-latest.json": "python -m scripts.bench",
+    "eval-latest.json": "python -m scripts.eval",
+    "eval-gemini-latest.json": "python -m scripts.eval --backend gemini",
+    "load-latest.json": "python -m scripts.loadgen",
+}
 
 
 def _problem_response(description: str) -> dict[str, Any]:
@@ -119,43 +146,6 @@ def _model_loading() -> ProblemError:
     )
 
 
-def _models_info(load_ms: dict[str, int]) -> dict[str, str]:
-    return {name: f"loaded in {ms} ms" for name, ms in load_ms.items()}
-
-
-def _log_rejected(status: int, reason: str) -> None:
-    log.info("request.rejected", extra={"status": status, "reason": reason})
-
-
-def _log_analyze_done(
-    settings: Settings,
-    bytes_in: int,
-    timings_ms: dict[str, int],
-    quality: QualityReport | None,
-    body: AnalyzeResponse,
-) -> None:
-    extra: dict[str, Any] = {
-        "status": 200,
-        "bytes": bytes_in,
-        "timings_ms": timings_ms,
-        "audio_quality": body.audio_quality,
-    }
-    if quality is not None:
-        extra["duration_s"] = quality.duration_s
-        extra["voiced_s"] = quality.voiced_s
-        if quality.snr_db is not None:
-            extra["snr_db"] = quality.snr_db
-        if quality.reasons:
-            extra["quality_reasons"] = list(quality.reasons)
-    if settings.log_predictions:
-        extra["predictions"] = {
-            "gender": body.gender.prediction,
-            "age_bracket": body.age_bracket.prediction,
-            "language": body.language.prediction,
-        }
-    log.info("analyze.done", extra=extra)
-
-
 def _raise_multipart_spool(max_bytes: int) -> None:
     """Keep multipart uploads out of the OS temp dir (PRIVACY §3, TC-PR1).
 
@@ -175,14 +165,30 @@ def create_app(
     """Build the service. Nothing heavy happens here or at import time."""
     s = settings or get_settings()
     p = predictor or Predictor(s)
+    registry = MetricsRegistry(
+        window=s.stats_window,
+        label_counts=s.stats_label_counts,
+        threads=s.torch_threads,
+        quantized=s.quantize_int8,
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         configure_logging(s.log_level)
         _raise_multipart_spool(s.max_upload_bytes)
         app.state.limiter = anyio.CapacityLimiter(s.max_concurrency)
-        # Load in a background thread so /healthz answers at once (LLD §9.1).
-        loader = asyncio.create_task(asyncio.to_thread(p.load))
+
+        async def load_models() -> None:
+            # Load in a background thread so /healthz answers at once (§9.1),
+            # then record the startup metrics once the models are ready.
+            await asyncio.to_thread(p.load)
+            if p.ready:
+                registry.record_startup(
+                    dict(getattr(p, "load_ms", None) or {}),
+                    int((monotonic() - _PROCESS_START) * 1000),
+                )
+
+        loader = asyncio.create_task(load_models())
         try:
             yield
         finally:
@@ -198,7 +204,9 @@ def create_app(
     )
     app.state.predictor = p
     app.state.settings = s
+    app.state.registry = registry
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(MetricsMiddleware)
     register_exception_handlers(app)
 
     @app.get("/healthz")
@@ -211,7 +219,10 @@ def create_app(
         if not predictor_.ready:
             raise _model_loading()
         load_ms = dict(getattr(predictor_, "load_ms", None) or {})
-        return {"ready": True, "models": _models_info(load_ms)}
+        return {
+            "ready": True,
+            "models": {name: f"loaded in {ms} ms" for name, ms in load_ms.items()},
+        }
 
     @app.post(
         "/analyze",
@@ -227,17 +238,25 @@ def create_app(
         t0 = perf_counter()
         settings_: Settings = request.app.state.settings
         predictor_: Predictor = request.app.state.predictor
+        registry_: MetricsRegistry = request.app.state.registry
         if not predictor_.ready:
             await audio.close()
-            _log_rejected(503, "model-loading")
+            registry_.record_rejection("model_loading")
+            log.info("request.rejected", extra={"status": 503, "reason": "model-loading"})
             raise _model_loading()
-        raw = await read_capped(request, audio, settings_.max_upload_bytes)
+        try:
+            raw = await read_capped(request, audio, settings_.max_upload_bytes)
+        except ProblemError:
+            registry_.record_rejection("payload_too_large")
+            raise
         bytes_in = len(raw)
         try:
+            queue_start = perf_counter()
             try:
                 with anyio.fail_after(settings_.queue_timeout_ms / 1000.0):
                     await request.app.state.limiter.acquire()
             except TimeoutError:
+                registry_.record_rejection("overloaded")
                 raise ProblemError(
                     503,
                     "overloaded",
@@ -245,11 +264,13 @@ def create_app(
                     "Too many concurrent analyses; retry shortly.",
                     retry_after=1,
                 )
+            queue_wait_ms = int((perf_counter() - queue_start) * 1000)
             t_infer = perf_counter()
             try:
-                result: AnalysisResult = await anyio.to_thread.run_sync(
-                    predictor_.analyze, raw
-                )
+                with registry_.inflight():
+                    result: AnalysisResult = await anyio.to_thread.run_sync(
+                        predictor_.analyze, raw
+                    )
             finally:
                 request.app.state.limiter.release()
                 del raw  # drop the only reference to the audio bytes (ADR-0008)
@@ -272,8 +293,64 @@ def create_app(
             processing_ms=int((perf_counter() - t0) * 1000),
             audio_quality=quality.label if quality is not None else "insufficient",
         )
-        _log_analyze_done(settings_, bytes_in, timings_ms, quality, body)
+        log_analyze_done(settings_, bytes_in, timings_ms, quality, body)
+        registry_.sync_estimator_counters(
+            int(getattr(predictor_, "estimator_errors", 0)),
+            int(getattr(predictor_, "estimator_timeouts", 0)),
+        )
+        registry_.record(
+            build_record(
+                body=body,
+                quality=quality,
+                queue_wait_ms=queue_wait_ms,
+                stages_ms=dict(result.timings_ms),
+                label_counts=settings_.stats_label_counts,
+            )
+        )
         return body
+
+    if s.portal_enabled:
+        # Metrics surface (LLD §15.3, ADR-0011). With PORTAL_ENABLED=false
+        # the routes do not exist and requests fall through to the 404
+        # handler (§9.4).
+
+        @app.get(
+            "/stats",
+            tags=["metrics"],
+            summary="Live pipeline metrics (aggregates only)",
+        )
+        async def stats(request: Request) -> dict[str, Any]:
+            predictor_: Predictor = request.app.state.predictor
+            registry_: MetricsRegistry = request.app.state.registry
+            return registry_.snapshot(ready=predictor_.ready)
+
+        @app.get(
+            "/reports/{name}",
+            tags=["metrics"],
+            summary="Latest offline report written by a metrics script",
+        )
+        async def report(name: ReportName, request: Request) -> FileResponse:
+            path = Path(request.app.state.settings.reports_dir) / name
+            if not path.is_file():
+                raise ProblemError(
+                    404,
+                    "not-found",
+                    "Report not found",
+                    f"Run `{_REPORT_COMMANDS[name]}` to produce {name}.",
+                )
+            return FileResponse(path, media_type="application/json")
+
+        @app.get("/portal", tags=["metrics"], summary="Metrics portal")
+        async def portal() -> FileResponse:
+            page = _STATIC_DIR / "portal.html"
+            if not page.is_file():
+                raise ProblemError(
+                    404,
+                    "not-found",
+                    "Portal not found",
+                    "The portal page has not been built yet.",
+                )
+            return FileResponse(page, media_type="text/html")
 
     # Mounted last so the exact routes above always win (LLD §9.3).
     if _STATIC_DIR.is_dir():

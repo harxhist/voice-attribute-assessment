@@ -1,9 +1,38 @@
+# Caller Attribute Inference service (OPERATIONS §2.2, ADR-0010, ADR-0011).
 services:
   api:
     build: .
-    ports:
-      - "8000:8000"
+    ports: ["8000:8000"]
     environment:
-      - PYTHONUNBUFFERED=1
-    # Model weights should download at build/first-run from public sources — no
-    # private registries or secrets. Add a volume here if you want to cache them.
+      - LOG_LEVEL=INFO
+      - MAX_CONCURRENCY=2
+      # TORCH_THREADS/OMP_NUM_THREADS are pinned because os.cpu_count()
+      # inside a container reports the host's CPUs and would oversubscribe
+      # the 4-CPU limit; measured: 2 threads gives p50 267 ms on a 5 s clip
+      # (the README target is < 500 ms).
+      - TORCH_THREADS=2
+      - OMP_NUM_THREADS=2
+      - MKL_NUM_THREADS=2
+      - PORTAL_ENABLED=true
+      # Optional Gemini backend (PLAN §12 A-007): local stays the default.
+      # The key is passed through from the host environment, never stored.
+      - INFERENCE_BACKEND=${INFERENCE_BACKEND:-local}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      # HF_HUB_OFFLINE stays on (set in the image): the only outbound call
+      # is the optional gateway call in gemini mode.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    ulimits:
+      core: 0            # no core dumps holding audio (PRIVACY §3)
+    volumes:
+      - ./reports:/app/reports:ro   # bench/eval/load JSON for /portal (aggregates only)
+    mem_limit: 3g
+    cpus: 4
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz',timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 90s
+      retries: 3
