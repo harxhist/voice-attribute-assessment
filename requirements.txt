@@ -18,3 +18,6 @@ httpx==0.29.0
 PyYAML==6.0.5
 jsonschema==4.26.0
 huggingface_hub==2.7.0
+# Age/gender ONNX Runtime path (README < 500 ms target; ADR-0007 last mitigation).
+onnx==1.23.2
+onnxruntime==1.32.0

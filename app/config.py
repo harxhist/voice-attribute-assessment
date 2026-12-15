@@ -49,6 +49,9 @@ class Settings(BaseSettings):
 
     # Inference / runtime
     quantize_int8: bool = Field(default=False, validation_alias=AliasChoices("QUANTIZE_INT8", "quantize_int8"))
+    # Age/gender backend: ONNX Runtime int8 (model.int8.onnx) with the PyTorch
+    # path as fallback when the file is missing (ADR-0007 last mitigation).
+    age_gender_runtime: Literal["onnx", "torch"] = Field(default="onnx", validation_alias=AliasChoices("AGE_GENDER_RUNTIME", "age_gender_runtime"))
     # oneDNN (mkldnn) is slower than the plain kernels for these models on Linux ARM (measured in the container).
     torch_mkldnn: bool = Field(default=True, validation_alias=AliasChoices("TORCH_MKLDNN", "torch_mkldnn"))
     torch_threads_override: int | None = Field(default=None, validation_alias=AliasChoices("TORCH_THREADS", "torch_threads_override"))

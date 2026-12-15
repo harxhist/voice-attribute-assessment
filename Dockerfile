@@ -16,6 +16,10 @@ COPY scripts/ scripts/
 RUN python -m scripts.download_models --dest /models
 
 COPY app/ app/
+# Bake the int8 ONNX age/gender graph: the default runtime (README < 500 ms
+# target; ADR-0007's last mitigation). Needs app/ and the downloaded weights;
+# must run before the smoke load below, which exercises the ONNX path.
+RUN python -m scripts.export_onnx --model-dir /models
 COPY docs/contract/ docs/contract/
 # Fail the build if any model cannot load from /models.
 RUN MODEL_DIR=/models python -m scripts.smoke --load-only
