@@ -63,5 +63,6 @@ Nothing in this flow writes to disk. The dashed **Disk** node marks a destinatio
 | Freed memory is not zeroed | Python and NumPy cannot reliably scrub memory. Data stays in RAM until it is overwritten, and is gone when the container stops. Accepted. |
 | Host swap could page process memory to disk | Run on hosts without swap or with encrypted swap; operator responsibility (noted for deployment). |
 | Transport | The service speaks plain HTTP inside the container; terminate TLS at the gateway or ingress in production. |
+| Gemini backend (opt-in) | With `INFERENCE_BACKEND=gemini` the voiced speech window is sent over HTTPS to the Dialflo LLM gateway for that request. It is off by default; the local backend keeps all audio on the box. The service still stores nothing, and the key comes from the environment only. |
 | Inferred attributes are personal data | They are returned only to the caller. The operator must have a lawful basis and a disclosed purpose (e.g. GDPR or India's DPDP Act). They are for personalisation, never for decisions with legal effect ([HLD §12](HLD.md#12-ethics-and-fairness)). |
 | Eval datasets | Clips are read in place and never copied; the report contains only IDs, labels and metrics. |

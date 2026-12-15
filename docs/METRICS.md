@@ -10,7 +10,7 @@ Every pipeline choice in this repo should be **measured, quantified and justifie
 |---|---|---|---|
 | **Live** | `MetricsRegistry` inside the service | Rolling window of the last `STATS_WINDOW` (1000) requests, plus counters since start | `GET /stats` (polled every 2 s) |
 | **Bench** | `python -m scripts.bench` | Fixed clip, N runs per configuration (fp32/int8, parallel/sequential) | `GET /reports/bench-latest.json` |
-| **Eval** | `python -m scripts.eval` | Labelled dataset (Common Voice or a manifest) | `GET /reports/eval-latest.json` |
+| **Eval** | `python -m scripts.eval [--backend gemini]` | Labelled dataset (Common Voice or a manifest); run once per backend | `GET /reports/eval-latest.json` (local), `GET /reports/eval-gemini-latest.json` (Gemini via the Dialflo gateway) |
 | **Load** | `python -m scripts.loadgen` | Concurrent requests against a running service | `GET /reports/load-latest.json` |
 
 The scripts write JSON into `reports/` (git-ignored, aggregates only). A missing report shows as an empty panel with the command that produces it.

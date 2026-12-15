@@ -36,5 +36,5 @@ Every requirement in the brief, mapped to its design, implementation and verific
 | NFR-03 | Portable: no external deps beyond public weights | [ADR-0010](adr/0010-bake-weights-offline-runtime.md) | TC-D2 (`--network none`) | P5 |
 | NFR-04 | Real-world audio: degrade gracefully, surface quality | [ADR-0005](adr/0005-quality-gate-and-abstention.md) | TC-Q*, eval augmentation slices | P1, P6 |
 | NFR-05 | Good tests are part of the signal | [TEST_PLAN.md](TEST_PLAN.md) | ≥ 80 % coverage on `app/` | all |
-| NFR-07 | Use the provided key (Dialflo gateway) for AI usage, as the README's "A note" asks | [PLAN §12 A-001](PLAN.md#a-001-ai-workflow-opencode-implements-on-the-dialflo-gateway-claude-plans-and-reviews), [ADR-0012](adr/0012-opencode-on-dialflo-gateway.md) | `opencode.json` provider `dialflo/gemini-4-hydrogen`; per-ticket OpenCode reports | all |
+| NFR-07 | Use the provided key (Dialflo gateway) for AI usage, as the README's "A note" asks | [PLAN §12 A-007](PLAN.md#a-007-optional-gemini-inference-backend-through-the-dialflo-gateway-owner-decision) | `app/estimators/gemini.py` (`INFERENCE_BACKEND=gemini`), eval `--backend gemini` | TC-G1–G4, eval report |
 | NFR-06 | Time box: **3 hours** (set by the reviewer; the README allows up to 6) | [PLAN §2, §5, §6, §9](PLAN.md#5-phases) | Phase checkpoints, parallel tracks, cut lines | all |

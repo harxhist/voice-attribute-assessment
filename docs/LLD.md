@@ -114,7 +114,7 @@ class AttributeProbs:
 | `AGE_SIGMA_YEARS` | `10.0` | σ of the Gaussian around the regressed age; overridden by `calibration.json` |
 | `LANGUAGE_CANDIDATES` | *(empty = all 107)* | Comma-separated ISO codes used as a deployment prior, e.g. `en,hi,ta,te,bn,mr` (*deferred*) |
 | `CALIBRATION_PATH` | `/app/calibration.json` | Optional; temperatures and σ fitted by the eval harness |
-| `QUANTIZE_INT8` | `true` | Dynamic int8 quantisation of wav2vec2 `nn.Linear` layers (P0) |
+| `QUANTIZE_INT8` | `false` | Dynamic int8 quantisation of wav2vec2 `nn.Linear` layers (P0) |
 | `TORCH_THREADS` | `cpu_count // MAX_CONCURRENCY` | `torch.set_num_threads` |
 | `MAX_CONCURRENCY` | `2` | Requests that may infer at once |
 | `QUEUE_TIMEOUT_MS` | `1000` | Longer limiter waits get 503 `overloaded` |
@@ -127,6 +127,11 @@ class AttributeProbs:
 | `WS_MAX_SESSION_S` | `120` | Hard session cap |
 | `WS_IDLE_TIMEOUT_S` | `10` | Close a session that sends nothing for this long |
 | `WS_EMA_ALPHA` | `0.5` | Weight of the newest window in the EMA |
+| `INFERENCE_BACKEND` | `local` | `local` (wav2vec2 + VoxLingua107) or `gemini` (Dialflo gateway, falls back to local); PLAN §12 A-007 |
+| `GEMINI_API_KEY` | *(empty)* | Assessment key, from the environment only; empty means gemini mode falls back to local |
+| `GOOGLE_GEMINI_BASE_URL` | `https://llm-gateway.dialflo.ai` | Gateway base URL (`/v1/chat/completions` is appended) |
+| `GEMINI_MODEL` | `gemini-4-hydrogen` | The only model the gateway serves |
+| `GEMINI_TIMEOUT_MS` | `15000` | Per-call deadline in gemini mode; on timeout the local models answer |
 | `PORTAL_ENABLED` | `true` | Mounts `/portal`, `/stats` and `/reports/*`. When `false` they return 404 `not-found`. Set `false` in production, or gate the paths at the gateway (PLAN §11, decision 7). |
 | `STATS_WINDOW` | `1000` | Completed analyses kept in the metrics rolling window |
 | `STATS_LABEL_COUNTS` | `false` | Add predicted-label counts to `/stats` (opt-in; see PRIVACY) |
@@ -258,6 +263,13 @@ Rules: load once in `Predictor.load()`. `estimate()` is thread-safe for concurre
 - `librosa.yin(speech, fmin=60, fmax=400, sr=16000, frame_length=1024)`; keep frames whose RMS is above the clip's 50th percentile; take the median F0.
 - `p_male = 1 / (1 + exp((f0 − 165) / 12))`, `max_conf = 0.75`.
 - Only used when `AgeGenderEstimator` raises or misses the deadline. Age stays `unknown` in that case.
+
+### 7.5 `GeminiEstimator` (`INFERENCE_BACKEND=gemini`, PLAN §12 A-007)
+
+- One `httpx` POST to `{GOOGLE_GEMINI_BASE_URL}/v1/chat/completions` with `model=GEMINI_MODEL`, `temperature=0`, a fixed instruction asking for compact JSON `{gender, age_bracket, language}` each with `prediction` and `confidence`, and the voiced speech window as an `input_audio` WAV part (16 kHz PCM16, built in memory).
+- The JSON is parsed strictly; labels outside the contract enums become `unknown`. Each attribute becomes an `AttributeProbs` (the predicted label gets its confidence, the rest is spread over the other labels) and goes through the same `decide()` policy, so the degraded cap and thresholds still apply.
+- Errors, non-200 responses, invalid JSON, a timeout or a missing key raise; the Predictor then runs the local estimators for that request and counts `gemini_fallbacks`.
+- No audio or response text is logged.
 
 ### 7.4 `AccentEstimator` (stretch, `ENABLE_ACCENT=true`)
 

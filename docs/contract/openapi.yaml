@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Caller Attribute Inference API
-  version: 1.1.0   # 1.1.0: additive metrics surface (/stats, /reports/{name}, /portal)
+  version: 1.2.0   # 1.1.0: metrics surface; 1.2.0: eval-gemini-latest.json report
   summary: Estimate gender, age bracket and language of a caller from audio alone.
   description: |
     Authoritative contract for the REST surface of the Caller Attribute Inference service.
@@ -207,7 +207,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [bench-latest.json, eval-latest.json, load-latest.json]
+            enum: [bench-latest.json, eval-latest.json, eval-gemini-latest.json, load-latest.json]
       responses:
         '200':
           description: The report.

@@ -259,27 +259,27 @@ Hand-offs:
 
 The approved text above is unchanged. Where an amendment differs from it, the amendment wins.
 
-### A-001: AI workflow: OpenCode implements on the Dialflo gateway, Claude plans and reviews
+### A-001: AI workflow: OpenCode implements, Claude plans and reviews
 
-The README says to use the provided key for AI work. All implementation runs through **`gemini-4-hydrogen` on the Dialflo gateway**, driven by OpenCode. The decision is [ADR-0012](adr/0012-opencode-on-dialflo-gateway.md).
+OpenCode implements on **`opencode-go/glm-5.3`** (the owner's OpenCode Go plan); the Dialflo gateway key is reserved for the service's own inference (A-007). The decision is [ADR-0012](adr/0012-opencode-on-dialflo-gateway.md).
 
 | Role | Who | Does |
 |---|---|---|
 | Owner | the human | sets priorities, answers questions, holds the key |
 | Planner and reviewer | Claude Code | writes the docs, contract and tickets; reviews every diff cold; reruns the tests and the real-model checks; commits locally after review |
-| Implementer | OpenCode on `dialflo/gemini-4-hydrogen` | one ticket at a time per lane; never commits, and never edits `docs/`, `AGENTS.md` or `opencode.json` |
+| Implementer | OpenCode on `opencode-go/glm-5.3` | one ticket at a time per lane; never commits, and never edits `docs/`, `AGENTS.md` or `opencode.json` |
 
 How it runs:
 - **`AGENTS.md`** sets the rules, file ownership per lane and the report format.
-- **`opencode.json`** defines the `dialflo` provider (`https://llm-gateway.dialflo.ai/v1`, key from `{env:GEMINI_API_KEY}`), a shell allow-list, and edit denials for `docs/`.
-- **A loop wrapper** (`oc.sh`) exports the main checkout's `.env` into OpenCode's process only, runs `opencode run --standalone --auto`, and saves each ticket's report.
-- **The key never enters** the repo, config files, logs or tickets. It expires about 6 h after first use; on expiry the work stops and the owner is asked for a new key.
+- **`opencode.json`** sets the model, a shell allow-list, and edit denials for `docs/`.
+- **A loop wrapper** (`oc.sh`) runs `opencode run --standalone --auto` and saves each ticket's report. It does not pass the Dialflo key.
 
 | Ticket | Phase | Lane | Status |
 |---|---|---|---|
 | T1 shared scaffold | P0 | (before the lanes) | done, `f06a1d0` (built on another model before the switch to the gateway; reviewed and fixed) |
 | T2 decode + quality gate | P1 | A | done, `899ced7` |
-| T4 estimators + calibration + Predictor | P2 | B | running |
+| T4 estimators + calibration + Predictor | P2 | B | done, `47bb1fc` (warm 5 s clip p50 267 ms) |
+| T10 Gemini gateway backend (A-007) | P2 | B | running |
 | T3 API contract, errors, logs | P3 | A | running |
 | T6 record/upload UI | P4 | B | queued |
 | T5 metrics registry, `/stats`, `/reports`, Docker | P5 | A | queued |
@@ -327,3 +327,12 @@ They are synthetic, so they prove the pipeline end to end and give a sanity chec
 - **The 3-hour clock restarts** at the T2/T4 relaunch on the gateway; the provider setup before that is outside the box.
 - **New risk: the assessment key expires** about 6 h after first use, or hits its budget. Likelihood medium, impact high. Mitigation: at most two lanes, short tickets, the wrapper flags 401/402/429/expiry, and the work stops to ask the owner for a new key; it never switches providers silently.
 - **Implementer quality risk:** every claim OpenCode makes is re-verified by the reviewer before commit (review gate above).
+
+### A-007: Optional Gemini inference backend through the Dialflo gateway (owner decision)
+
+The owner wants the service's inference to be able to use the Dialflo gateway (`gemini-4-hydrogen`, the assessment key). A measured trial (2026-12-15, TTS clips): language right on 4/4, gender on 3/4, but **5–9 s per call**, a dependency on a key that expires about 6 h after first use, and caller audio leaving the box. So:
+- **`INFERENCE_BACKEND=local` stays the default.** It meets the 500 ms target (measured p50 267 ms), works offline and keeps audio local.
+- **`INFERENCE_BACKEND=gemini`** sends the voiced speech window (WAV, base64) once per request to the gateway and asks for all three attributes as JSON. Results go through the same quality cap and abstention policy. If the gateway errors, times out (`GEMINI_TIMEOUT_MS`) or the key is missing or expired, the request falls back to the local models.
+- The eval harness gains `--backend gemini`, writing `reports/eval-gemini-latest.json`; the portal compares the two backends' accuracy and latency.
+- Contract 1.2.0 (additive): `/reports/{name}` accepts `eval-gemini-latest.json`. The `/analyze` response is unchanged.
+- Privacy: in gemini mode, audio is sent to the gateway (PRIVACY §5). It is never stored by the service.

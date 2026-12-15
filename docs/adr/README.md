@@ -15,6 +15,6 @@ Lightweight Nygard-style ADRs. All were accepted when the plan was approved in P
 | [0009](0009-streaming-pcm-websocket.md) | Streaming: raw PCM16 over WebSocket with EMA aggregation | accepted | 2026-12-15 |
 | [0010](0010-bake-weights-offline-runtime.md) | Bake public weights into the image; offline at runtime | accepted | 2026-12-15 |
 | [0011](0011-metrics-portal-in-process.md) | Metrics portal: in-process registry and a static portal page | accepted | 2026-12-15 |
-| [0012](0012-opencode-on-dialflo-gateway.md) | Implementation by OpenCode on the Dialflo gateway; Claude plans and reviews | accepted | 2026-12-15 |
+| [0012](0012-opencode-on-dialflo-gateway.md) | Implementation by OpenCode (GLM 5.3); Claude plans and reviews | accepted | 2026-12-15 |
 
 New ADRs use [template.md](template.md) and the next free number.
