@@ -47,10 +47,14 @@ The target is under 500 ms end to end for a 5 s clip, on CPU, inside a FastAPI a
 ### Risks
 - The P0 bench misses 500 ms. Mitigation, in order: int8 quantisation, then a 5 s analysis window, then sequential execution with all threads, then ONNX Runtime export.
 
-## Benchmark results (to be filled in P0)
+## Benchmark results (2026-12-15, 5 s clip, server path, 20 requests)
 
-| Config | decode p50 | age/gender p50 | language p50 | end-to-end p50 | p95 |
+| Where | Config | age/gender | language | end-to-end p50 | p95 |
 |---|---|---|---|---|---|
-| fp32, parallel | | | | | |
-| int8, parallel | | | | | |
-| int8, sequential | | | | | |
+| Native macOS (Apple silicon) | PyTorch fp32, 2 threads | 239 ms | 72 ms | 267 ms | 274 ms |
+| Linux container | PyTorch fp32, 2 threads | ~1,000 ms | ~500 ms | 1,067 ms | 1,196 ms |
+| Linux container | PyTorch int8, 4 threads, oneDNN off | 461 ms | 323 ms | 519 ms | 578 ms |
+| Linux container | ONNX Runtime int8, 2 threads, 8 s window | 359 ms | 268 ms | 408 ms | 504 ms |
+| **Linux container** | **ONNX Runtime int8, 3 threads, 4 s window** | **233 ms** | **160 ms** | **275 ms** | **310 ms** |
+
+Findings: under OpenMP the torch thread limit is per thread, so it is set in each worker thread; oneDNN is slower for these models on Linux ARM; Silero VAD must run single-threaded; ONNX Runtime int8 is the biggest single win in the container (age/gender 373 → 207 ms in isolation); fewer threads per model tighten the tail on a loaded host. All runs were on an Apple-silicon host at load average 5–8.

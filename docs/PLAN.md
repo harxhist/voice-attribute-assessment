@@ -279,13 +279,14 @@ How it runs:
 | T1 shared scaffold | P0 | (before the lanes) | done, `f06a1d0` (built on another model before the switch to the gateway; reviewed and fixed) |
 | T2 decode + quality gate | P1 | A | done, `899ced7` |
 | T4 estimators + calibration + Predictor | P2 | B | done, `47bb1fc` (warm 5 s clip p50 267 ms) |
-| T10 Gemini gateway backend (A-007) | P2 | B | running |
-| T3 API contract, errors, logs | P3 | A | running |
-| T6 record/upload UI | P4 | B | queued |
-| T5 metrics registry, `/stats`, `/reports`, Docker | P5 | A | queued |
-| T8 bench, eval and load reports | P6 | B | queued |
-| T7 WebSocket streaming | P7 | A | queued |
-| T9 metrics portal | P9 | B | queued |
+| T10 Gemini gateway backend (A-007) | P2 | B | done, `428446d` |
+| T11 ONNX Runtime int8 age/gender (A-008) | P5 | B | done, `b73f733` |
+| T3 API contract, errors, logs | P3 | A | done, `d09f935` |
+| T6 record/upload UI | P4 | B | done, `0d76502` |
+| T5 metrics registry, `/stats`, `/reports`, Docker | P5 | A | done, `50d60cd` |
+| T8 bench, eval and load reports | P6 | B | done, `1af2231` |
+| T7 WebSocket streaming | P7 | A | done, `34a1e73` |
+| T9 metrics portal | P9 | B | done, `96dcaf2` |
 | README, Docker run, final verification | P8 | Claude | queued |
 
 **Review gate for every ticket:**
@@ -336,3 +337,7 @@ The owner wants the service's inference to be able to use the Dialflo gateway (`
 - The eval harness gains `--backend gemini`, writing `reports/eval-gemini-latest.json`; the portal compares the two backends' accuracy and latency.
 - Contract 1.2.0 (additive): `/reports/{name}` accepts `eval-gemini-latest.json`. The `/analyze` response is unchanged.
 - Privacy: in gemini mode, audio is sent to the gateway (PRIVACY §5). It is never stored by the service.
+
+### A-008: Container latency (owner: "we suppose to have <500ms latency")
+
+In the Linux container the PyTorch models ran about 4× slower than natively on macOS (1,067 ms on a 5 s clip). The fixes, each measured and listed in [ADR-0007](adr/0007-cpu-inference-concurrency.md): torch threads set in each worker thread; oneDNN off; Silero VAD single-threaded; **ONNX Runtime int8 for age/gender** (exported at build with a parity gate); 3 threads per model; and **`ANALYSIS_WINDOW_S` cut from 8 s to 4 s**. Result in the container: **p50 275 ms, p95 310 ms**. The eval numbers in the README are measured with the shipped settings. `LANGUAGE_CANDIDATES` was back-filled from the deferred list because the eval justified it.

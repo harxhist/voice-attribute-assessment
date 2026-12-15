@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     target_sr: int = Field(default=16000, validation_alias=AliasChoices("TARGET_SR", "target_sr"))
     max_upload_mb: int = Field(default=10, validation_alias=AliasChoices("MAX_UPLOAD_MB", "max_upload_mb"))
     max_audio_seconds: float = Field(default=60.0, validation_alias=AliasChoices("MAX_AUDIO_SECONDS", "max_audio_seconds"))
-    analysis_window_s: float = Field(default=8.0, validation_alias=AliasChoices("ANALYSIS_WINDOW_S", "analysis_window_s"))
+    analysis_window_s: float = Field(default=4.0, validation_alias=AliasChoices("ANALYSIS_WINDOW_S", "analysis_window_s"))
 
     # Quality gate thresholds
     min_duration_s: float = Field(default=0.5, validation_alias=AliasChoices("MIN_DURATION_S", "min_duration_s"))

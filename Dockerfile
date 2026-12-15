@@ -29,9 +29,9 @@ USER app
 
 # Offline runtime (ADR-0010); caches land on the tmpfs, reports on the volume.
 # Threads are pinned because os.cpu_count() inside a container reports the host's CPUs.
-# Linux ARM/x86 CPU defaults measured in the container (5 s clip): int8 + 4 threads + oneDNN off
-# was the fastest (p50 568 ms vs 1067 ms for fp32/2 threads on a loaded Apple-silicon host).
-ENV OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 TORCH_THREADS=4 QUANTIZE_INT8=true TORCH_MKLDNN=false \
+# Linux CPU defaults measured in the container (5 s clip, server path, x20): ONNX int8 age/gender,
+# 3 threads per model, oneDNN off, 4 s speech window -> p50 275 ms, p95 310 ms on a loaded host.
+ENV OMP_NUM_THREADS=3 MKL_NUM_THREADS=3 TORCH_THREADS=3 QUANTIZE_INT8=true TORCH_MKLDNN=false \
     MODEL_DIR=/models HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 \
     XDG_CACHE_HOME=/tmp/.cache HOME=/tmp REPORTS_DIR=/app/reports
 EXPOSE 8000

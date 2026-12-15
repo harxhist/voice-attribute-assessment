@@ -97,7 +97,7 @@ class AttributeProbs:
 | `TARGET_SR` | `16000` | Internal sample rate |
 | `MAX_UPLOAD_MB` | `10` | Larger request bodies get 413 |
 | `MAX_AUDIO_SECONDS` | `60` | Decode stops after this; also guards against decompression bombs |
-| `ANALYSIS_WINDOW_S` | `8.0` | Maximum voiced audio fed to the models |
+| `ANALYSIS_WINDOW_S` | `4.0` | Maximum voiced audio fed to the models (was 8.0; cut to 4 s to meet < 500 ms in the container, PLAN §12 A-008) |
 | `MIN_DURATION_S` | `0.5` | Shorter clips are `insufficient` |
 | `MIN_VOICED_S` | `1.0` | Less voiced audio than this is `insufficient` |
 | `GOOD_VOICED_S` | `2.0` | Less voiced audio than this is `degraded` |
@@ -114,6 +114,8 @@ class AttributeProbs:
 | `AGE_SIGMA_YEARS` | `10.0` | σ of the Gaussian around the regressed age; overridden by `calibration.json` |
 | `LANGUAGE_CANDIDATES` | *(empty = all 107)* | Comma-separated ISO codes used as a deployment prior, e.g. `en,hi,ta,te,bn,mr` (*deferred*) |
 | `CALIBRATION_PATH` | `/app/calibration.json` | Optional; temperatures and σ fitted by the eval harness |
+| `AGE_GENDER_RUNTIME` | `onnx` | `onnx` (ONNX Runtime int8, exported at build) or `torch` (fallback) |
+| `TORCH_MKLDNN` | `true` | oneDNN on/off; the container sets `false` (slower on Linux ARM for these models) |
 | `QUANTIZE_INT8` | `false` | Dynamic int8 quantisation of wav2vec2 `nn.Linear` layers (P0) |
 | `TORCH_THREADS` | `cpu_count // MAX_CONCURRENCY` | `torch.set_num_threads` |
 | `MAX_CONCURRENCY` | `2` | Requests that may infer at once |
