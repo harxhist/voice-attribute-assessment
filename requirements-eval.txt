@@ -1,0 +1,5 @@
+# Extras for the offline bench/eval/load lane (LLD §12; PLAN §12 A-002).
+# Everything else these scripts and their tests need is already pinned in
+# requirements.txt: httpx drives scripts/loadgen.py, and jsonschema +
+# referencing + PyYAML validate the reports against docs/contract/openapi.yaml.
+pyarrow==26.0.1
