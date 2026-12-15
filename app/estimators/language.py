@@ -42,6 +42,7 @@ class LanguageEstimator:
             str(label_encoder.ind2lab[i]).split(":")[0].strip()
             for i in range(len(label_encoder))
         )
+        self._threads = max(1, int(settings.torch_threads))
         self._clf = clf
         self._codes = codes
         log.info("estimator.loaded", extra={"estimator": self.name, "classes": len(codes)})
@@ -58,6 +59,9 @@ class LanguageEstimator:
         x = np.ascontiguousarray(speech, dtype=np.float32).reshape(-1)
         tensor = torch.from_numpy(x)[None, :]
 
+        # torch thread limits are per-thread under OpenMP (macOS/Linux): set them in the worker
+        # thread that runs inference, or each estimator spawns one thread per core and they contend.
+        torch.set_num_threads(getattr(self, "_threads", 1))
         with torch.inference_mode():
             out_prob, _, _, _ = self._clf.classify_batch(tensor)
 

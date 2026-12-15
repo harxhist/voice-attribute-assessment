@@ -93,6 +93,7 @@ class AgeGenderEstimator:
             model = torch.ao.quantization.quantize_dynamic(
                 model, {nn.Linear}, dtype=torch.qint8
             )
+        self._threads = max(1, int(settings.torch_threads))
         self._model = model
         log.info("estimator.loaded", extra={"estimator": self.name, "int8": settings.quantize_int8})
 
@@ -111,6 +112,9 @@ class AgeGenderEstimator:
         x_norm = ((x - mean) / np.sqrt(var + 1e-7)).astype(np.float32, copy=False)
         tensor = torch.from_numpy(np.ascontiguousarray(x_norm))[None, :]
 
+        # torch thread limits are per-thread under OpenMP (macOS/Linux): set them in the worker
+        # thread that runs inference, or each estimator spawns one thread per core and they contend.
+        torch.set_num_threads(getattr(self, "_threads", 1))
         with torch.inference_mode():
             _, logits_age, logits_gender = self._model(tensor)
 
