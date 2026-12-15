@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     language_candidates: str = Field(default="", validation_alias=AliasChoices("LANGUAGE_CANDIDATES", "language_candidates"))  # empty = all 107
 
     # Inference / runtime
-    quantize_int8: bool = Field(default=True, validation_alias=AliasChoices("QUANTIZE_INT8", "quantize_int8"))
+    quantize_int8: bool = Field(default=False, validation_alias=AliasChoices("QUANTIZE_INT8", "quantize_int8"))
     torch_threads_override: int | None = Field(default=None, validation_alias=AliasChoices("TORCH_THREADS", "torch_threads_override"))
     max_concurrency: int = Field(default=2, validation_alias=AliasChoices("MAX_CONCURRENCY", "max_concurrency"))
     queue_timeout_ms: int = Field(default=1000, validation_alias=AliasChoices("QUEUE_TIMEOUT_MS", "queue_timeout_ms"))
