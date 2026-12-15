@@ -1,0 +1,231 @@
+asyncapi: 3.0.0
+info:
+  title: Caller Attribute Inference – Streaming
+  version: 1.0.0
+  description: |
+    Authoritative contract for `WS /ws/analyze` (bonus: real-time streaming). Operations are
+    described from the **server's** point of view (`receive` = client → server,
+    `send` = server → client).
+
+    Session lifecycle:
+      1. Client opens the socket and sends one JSON text frame `start`.
+      2. Server replies `ready`.
+      3. Client streams **binary** frames of raw PCM (signed 16-bit little-endian, mono) at the
+         declared `sample_rate`. Any frame size is accepted; 20–100 ms is recommended.
+      4. After every `hop_ms` of new audio the server emits `partial` (never more than one
+         inference in flight per session; hops that arrive while busy are coalesced).
+      5. Client sends `stop` (or disconnects). Server emits `final` and closes with 1000.
+
+    Close codes: 1000 normal (after `final`) · 1003 unsupported data (`unsupported_encoding`) ·
+    1008 policy violation (`bad_start`, `bad_message`, `session_too_long`, `idle_timeout`) ·
+    1011 internal error (`internal`) · 1013 try again later (`model_loading`).
+
+    Audio received over the socket lives only in the session's in-memory ring buffer
+    (max `WS_BUFFER_S`, default 15 s) and is released when the session closes.
+defaultContentType: application/json
+servers:
+  local:
+    host: localhost:8000
+    protocol: ws
+    description: Local docker compose (use wss behind TLS in production)
+channels:
+  analyzeStream:
+    address: /ws/analyze
+    title: Progressive caller-attribute analysis
+    messages:
+      start:
+        $ref: '#/components/messages/Start'
+      audioFrame:
+        $ref: '#/components/messages/AudioFrame'
+      stop:
+        $ref: '#/components/messages/Stop'
+      ready:
+        $ref: '#/components/messages/Ready'
+      partial:
+        $ref: '#/components/messages/Partial'
+      final:
+        $ref: '#/components/messages/Final'
+      error:
+        $ref: '#/components/messages/Error'
+operations:
+  receiveStart:
+    action: receive
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: First text frame; declares the audio format. Must arrive within WS_IDLE_TIMEOUT_S.
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/start'
+  receiveAudio:
+    action: receive
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: Binary PCM16 frames, any size; odd trailing bytes are carried to the next frame.
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/audioFrame'
+  receiveStop:
+    action: receive
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: Ends the stream and requests the final result.
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/stop'
+  sendReady:
+    action: send
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: Acknowledges a valid start.
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/ready'
+  sendPartial:
+    action: send
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: Progressive result after each hop of new audio (EMA-aggregated across windows).
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/partial'
+  sendFinal:
+    action: send
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: Last result after stop or disconnect, followed by close 1000.
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/final'
+  sendError:
+    action: send
+    channel:
+      $ref: '#/channels/analyzeStream'
+    summary: Terminal error, immediately followed by a close frame with the listed code.
+    messages:
+      - $ref: '#/channels/analyzeStream/messages/error'
+components:
+  messages:
+    Start:
+      name: start
+      title: Start session
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/StartPayload'
+      examples:
+        - name: browser48k
+          payload: { type: start, sample_rate: 48000, encoding: pcm_s16le, channels: 1 }
+    AudioFrame:
+      name: audioFrame
+      title: Audio frame
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+        description: Raw PCM, signed 16-bit little-endian, mono, at the sample rate declared in `start`.
+    Stop:
+      name: stop
+      title: Stop session
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/StopPayload'
+    Ready:
+      name: ready
+      title: Session ready
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ReadyPayload'
+    Partial:
+      name: partial
+      title: Progressive result
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ResultPayload'
+      examples:
+        - name: afterTwoSeconds
+          payload:
+            type: partial
+            seq: 2
+            audio_ms: 2000
+            quality_reasons: [short_speech]
+            result:
+              contact_id: 3f1d2c9e-8a4b-4f61-9c2e-7d5b0a1e6f42
+              gender: { prediction: female, confidence: 0.74 }
+              age_bracket: { prediction: unknown, confidence: 0 }
+              language: { prediction: en, confidence: 0.61 }
+              processing_ms: 188
+              audio_quality: degraded
+    Final:
+      name: final
+      title: Final result
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ResultPayload'
+    Error:
+      name: error
+      title: Terminal error
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/ErrorPayload'
+  schemas:
+    StartPayload:
+      type: object
+      additionalProperties: false
+      required: [type, sample_rate, encoding]
+      properties:
+        type: { type: string, const: start }
+        sample_rate:
+          type: integer
+          enum: [8000, 16000, 44100, 48000]
+          description: Sample rate of the PCM frames; the server resamples to 16 kHz.
+        encoding: { type: string, const: pcm_s16le }
+        channels: { type: integer, const: 1, default: 1 }
+        contact_id:
+          type: string
+          format: uuid
+          description: Optional; echoed in every result, generated when absent.
+    StopPayload:
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type: { type: string, const: stop }
+    ReadyPayload:
+      type: object
+      additionalProperties: false
+      required: [type, session_id, contact_id, sample_rate, hop_ms, max_session_s]
+      properties:
+        type: { type: string, const: ready }
+        session_id: { type: string, format: uuid }
+        contact_id: { type: string, format: uuid }
+        sample_rate: { type: integer }
+        hop_ms: { type: integer, minimum: 100 }
+        max_session_s: { type: integer, minimum: 1 }
+    ResultPayload:
+      type: object
+      additionalProperties: false
+      required: [type, seq, audio_ms, quality_reasons, result]
+      properties:
+        type: { type: string, enum: [partial, final] }
+        seq:
+          type: integer
+          minimum: 1
+          description: Monotonically increasing per session; `final` carries the last value + 1.
+        audio_ms:
+          type: integer
+          minimum: 0
+          description: Total audio received in this session so far.
+        quality_reasons:
+          type: array
+          description: Diagnostic reason codes for the window just analysed (not part of the REST contract).
+          items:
+            type: string
+            enum: [decode_error, empty, too_short, silence, no_speech, short_speech, very_low_snr, low_snr, clipping, narrowband]
+        result:
+          $ref: './openapi.yaml#/components/schemas/AnalyzeResponse'
+    ErrorPayload:
+      type: object
+      additionalProperties: false
+      required: [type, code, message, close_code]
+      properties:
+        type: { type: string, const: error }
+        code:
+          type: string
+          enum: [bad_start, unsupported_encoding, bad_message, session_too_long, idle_timeout, model_loading, internal]
+        message: { type: string }
+        close_code:
+          type: integer
+          enum: [1003, 1008, 1011, 1013]

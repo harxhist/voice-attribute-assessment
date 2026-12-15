@@ -1,0 +1,75 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": ["AGENTS.md"],
+  "default_agent": "main",
+  "agent": {
+    "main": {
+      "description": "Implements one ticket at a time for the caller attribute inference service",
+      "mode": "primary",
+      "model": "opencode/big-pickle",
+      "permission": {
+        "bash": {
+          "*": "deny",
+          ".venv/bin/*": "allow",
+          "./.venv/bin/*": "allow",
+          "PYTHONPATH=* .venv/bin/*": "allow",
+          "MODEL_DIR=* .venv/bin/*": "allow",
+          "docker build*": "allow",
+          "docker compose*": "allow",
+          "docker run*": "allow",
+          "docker ps*": "allow",
+          "docker logs*": "allow",
+          "docker images*": "allow",
+          "curl*localhost*": "allow",
+          "curl*127.0.0.1*": "allow",
+          "ffmpeg*": "allow",
+          "ffprobe*": "allow",
+          "git status*": "allow",
+          "git diff*": "allow",
+          "git log*": "allow",
+          "git show*": "allow",
+          "ls*": "allow",
+          "cat*": "allow",
+          "head*": "allow",
+          "tail*": "allow",
+          "grep*": "allow",
+          "rg*": "allow",
+          "find*": "allow",
+          "wc*": "allow",
+          "diff*": "allow",
+          "sed -n*": "allow",
+          "echo*": "allow",
+          "pwd": "allow",
+          "which*": "allow",
+          "mkdir*": "allow",
+          "touch*": "allow",
+          "cp*": "allow",
+          "mv*": "allow",
+          "rm *": "allow",
+          "rm -rf*": "deny",
+          "rm -fr*": "deny",
+          "rm -r *": "deny",
+          "git commit*": "deny",
+          "git push*": "deny",
+          "git reset*": "deny",
+          "git checkout*": "deny",
+          "git stash*": "deny",
+          "git clean*": "deny",
+          "*.env*": "deny"
+        },
+        "read": {
+          "*": "allow",
+          "**/.env*": "deny"
+        },
+        "edit": {
+          "*": "allow",
+          "AGENTS.md": "deny",
+          "opencode.json": "deny",
+          "docs/**": "deny",
+          ".git/**": "deny",
+          "**/.env*": "deny"
+        }
+      }
+    }
+  }
+}
