@@ -1,0 +1,297 @@
+/* Metrics portal — same offline-first style as styles.css (LLD §11, §15.4):
+ * system fonts only, visible focus, and colour is never the only signal
+ * (every verdict chip and bar also carries text). */
+
+:root {
+  --ink: #1c2330;
+  --muted: #5a6474;
+  --line: #d3d9e3;
+  --card: #ffffff;
+  --bg: #f4f6f9;
+  --accent: #2b5bd7;
+  --accent-hover: #1f49b0;
+  --focus: #7c3aed;
+  --good-bg: #e2f5e7;
+  --good-ink: #14572a;
+  --warn-bg: #fdf1d6;
+  --warn-ink: #7a5410;
+  --bad-bg: #fbe4e4;
+  --bad-ink: #8a2424;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+  max-width: 72rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 0.25rem;
+}
+
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.6rem;
+}
+
+h3 {
+  font-size: 0.95rem;
+  margin: 1rem 0 0.35rem;
+}
+
+.intro,
+.meta,
+.statusline {
+  color: var(--muted);
+}
+
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0;
+}
+
+button {
+  font: inherit;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button:disabled {
+  border-color: var(--line);
+  background: #e7eaf0;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.note {
+  background: var(--warn-bg);
+  border: 1px solid #e6cf9b;
+  border-radius: 8px;
+  padding: 0.5rem 0.9rem;
+}
+
+/* Verdict chips: the text (PASS / FAIL / NO DATA) is the signal; the
+ * tint only repeats it. */
+.chip {
+  display: inline-block;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.chip.pass {
+  background: var(--good-bg);
+  color: var(--good-ink);
+  border: 1px solid #b7e0c2;
+}
+
+.chip.fail {
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+  border: 1px solid #e7b6b6;
+}
+
+.chip.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border: 1px solid #e6cf9b;
+}
+
+.chip.nodata {
+  background: #eef1f6;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+.missing {
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  color: var(--muted);
+  background: #fbfcfe;
+}
+
+table.data {
+  border-collapse: collapse;
+  margin: 0.6rem 0;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+table.data caption {
+  caption-side: top;
+  text-align: left;
+  color: var(--muted);
+  padding-bottom: 0.3rem;
+  font-size: 0.85rem;
+}
+
+table.data th,
+table.data td {
+  border: 1px solid var(--line);
+  padding: 0.25rem 0.55rem;
+  text-align: right;
+}
+
+table.data tbody th,
+table.data thead th:first-child {
+  text-align: left;
+}
+
+table.data thead th {
+  background: #f0f3f8;
+}
+
+table.data tbody tr:nth-child(odd) {
+  background: #fafbfd;
+}
+
+/* The row tint repeats the chip text, never replaces it. */
+table.data tbody tr.pass {
+  background: #f2faf4;
+}
+
+table.data tbody tr.fail {
+  background: var(--bad-bg);
+}
+
+table.data tbody tr.chosen,
+table.data tbody tr.chosen:nth-child(odd) {
+  background: var(--good-bg);
+}
+
+table.data td.diag {
+  background: #eaf3ea;
+}
+
+.failtext {
+  color: var(--bad-ink);
+  font-weight: 700;
+}
+
+ul.why {
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+}
+
+ul.why li {
+  margin: 0.25rem 0;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.8rem;
+  align-items: start;
+}
+
+.chart {
+  width: 100%;
+  height: auto;
+}
+
+.chart text {
+  font-family: inherit;
+}
+
+.slabel {
+  font-size: 10px;
+  fill: var(--muted);
+}
+
+.cval {
+  font-size: 10px;
+  fill: var(--ink);
+}
+
+.reftext {
+  font-size: 10px;
+  fill: var(--bad-ink);
+  font-weight: 600;
+}
+
+.refline {
+  stroke: var(--bad-ink);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.axis {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.bar.b50 {
+  fill: #9fb4d8;
+}
+
+.bar.b95 {
+  fill: #2b5bd7;
+}
+
+.bar.bgood {
+  fill: #2f9e57;
+}
+
+.bar.bwarn {
+  fill: #d9a62e;
+}
+
+.bar.bbad {
+  fill: #b3261e;
+}
+
+.pt {
+  fill: var(--accent);
+  stroke: #173e9c;
+}
+
+.home {
+  margin-top: 1.5rem;
+}
+
+@media (max-width: 720px) {
+  .panel {
+    padding: 0.8rem;
+  }
+
+  table.data {
+    font-size: 0.8rem;
+  }
+}

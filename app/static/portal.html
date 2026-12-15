@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Metrics portal</title>
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body>
+  <main>
+    <h1>Metrics portal</h1>
+    <p class="intro">
+      Every number that measures, quantifies and justifies the pipeline.
+      Live panels aggregate the rolling window served by
+      <code>/stats</code> (refreshed every 2&nbsp;s); the bench, eval and
+      load panels show the latest offline reports. Aggregates only &mdash;
+      no audio, no file names, no per-request records (METRICS &sect;6).
+    </p>
+
+    <section class="panel" aria-labelledby="service-heading">
+      <h2 id="service-heading">Service</h2>
+      <p id="header-status" class="statusline">Waiting for /stats&hellip;</p>
+      <div class="controls">
+        <button id="autorefresh-btn" type="button" aria-pressed="true">
+          Auto-refresh: on (2&nbsp;s)
+        </button>
+        <button id="refresh-reports-btn" type="button">Refresh reports</button>
+      </div>
+      <p id="mock-note" class="note" hidden>
+        Mock mode (<code>?mock=1</code>): the live panels show the contract
+        example <code>mock-stats.json</code> instead of polling
+        <code>/stats</code>.
+      </p>
+    </section>
+
+    <section class="panel" aria-labelledby="scorecard-heading">
+      <h2 id="scorecard-heading">SLO scorecard</h2>
+      <div id="scorecard" class="panelbody">
+        <p class="missing">Waiting for /stats and the reports&hellip;</p>
+      </div>
+      <h3>Justification matrix (METRICS &sect;4)</h3>
+      <table class="data matrix">
+        <caption>Every pipeline decision and the evidence this page shows</caption>
+        <thead><tr><th>Decision</th><th>Evidence on this page</th></tr></thead>
+        <tbody>
+          <tr><th>6-layer wav2vec2 (not 24-layer)</th>
+            <td>Bench <a href="#bench">age_gender p95</a> against the
+              budget; <a href="#eval">eval accuracy</a></td></tr>
+          <tr><th>int8 on or off</th>
+            <td><a href="#bench">Bench latency delta</a> vs
+              <a href="#eval">eval accuracy delta</a></td></tr>
+          <tr><th>Parallel estimators</th>
+            <td>Bench <a href="#bench">parallel vs sequential</a>
+              end-to-end p95</td></tr>
+          <tr><th>In-memory PyAV decode</th>
+            <td><a href="#bench">decode p95</a> by configuration</td></tr>
+          <tr><th>Quality gate and degraded cap</th>
+            <td><a href="#eval">Eval accuracy by quality label</a>;
+              <a href="#quality">live quality distribution</a></td></tr>
+          <tr><th>Abstention thresholds</th>
+            <td><a href="#eval">Eval coverage vs selective accuracy</a>;
+              <a href="#outcomes">live coverage</a></td></tr>
+          <tr><th>MAX_CONCURRENCY=2</th>
+            <td><a href="#load">Load max_rps_at_slo</a> and
+              <a href="#latency">queue wait</a></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="latency" class="panel" aria-labelledby="latency-heading">
+      <h2 id="latency-heading">Live latency</h2>
+      <div id="latency-data" class="panelbody">
+        <p class="missing">Waiting for /stats&hellip;</p>
+      </div>
+    </section>
+
+    <section id="throughput" class="panel" aria-labelledby="throughput-heading">
+      <h2 id="throughput-heading">Throughput and health</h2>
+      <div id="throughput-data" class="panelbody">
+        <p class="missing">Waiting for /stats&hellip;</p>
+      </div>
+    </section>
+
+    <section id="quality" class="panel" aria-labelledby="quality-heading">
+      <h2 id="quality-heading">Input quality</h2>
+      <div id="quality-data" class="panelbody">
+        <p class="missing">Waiting for /stats&hellip;</p>
+      </div>
+    </section>
+
+    <section id="outcomes" class="panel" aria-labelledby="outcomes-heading">
+      <h2 id="outcomes-heading">Outcomes</h2>
+      <div id="outcomes-data" class="panelbody">
+        <p class="missing">Waiting for /stats&hellip;</p>
+      </div>
+    </section>
+
+    <section id="eval" class="panel" aria-labelledby="eval-heading">
+      <h2 id="eval-heading">Accuracy and calibration</h2>
+      <div id="eval-data" class="panelbody">
+        <p class="missing">No report yet &mdash; run
+          <code>python -m scripts.eval</code> (and
+          <code>python -m scripts.eval --backend gemini</code> for the
+          gateway comparison), then press &ldquo;Refresh reports&rdquo;.</p>
+      </div>
+    </section>
+
+    <section id="bench" class="panel" aria-labelledby="bench-heading">
+      <h2 id="bench-heading">Benchmark</h2>
+      <div id="bench-data" class="panelbody">
+        <p class="missing">No report yet &mdash; run
+          <code>python -m scripts.bench</code>, then press
+          &ldquo;Refresh reports&rdquo;.</p>
+      </div>
+    </section>
+
+    <section id="load" class="panel" aria-labelledby="load-heading">
+      <h2 id="load-heading">Load</h2>
+      <div id="load-data" class="panelbody">
+        <p class="missing">No report yet &mdash; run
+          <code>python -m scripts.loadgen</code> against a running service,
+          then press &ldquo;Refresh reports&rdquo;.</p>
+      </div>
+    </section>
+
+    <section id="system" class="panel" aria-labelledby="system-heading">
+      <h2 id="system-heading">Startup and system</h2>
+      <div id="system-data" class="panelbody">
+        <p class="missing">Waiting for /stats&hellip;</p>
+      </div>
+    </section>
+
+    <p class="meta home">Back to the <a href="/">analyze UI</a>.</p>
+  </main>
+  <script src="portal.js"></script>
+</body>
+</html>

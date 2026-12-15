@@ -1,9 +1,33 @@
+# Caller Attribute Inference service (OPERATIONS §2.2, ADR-0010, ADR-0011).
 services:
   api:
     build: .
-    ports:
-      - "8000:8000"
+    ports: ["8000:8000"]
     environment:
-      - PYTHONUNBUFFERED=1
-    # Model weights should download at build/first-run from public sources — no
-    # private registries or secrets. Add a volume here if you want to cache them.
+      - LOG_LEVEL=INFO
+      # Threads, int8 and oneDNN defaults come from the image (Dockerfile ENV),
+      # measured fastest for these models in a Linux container.
+      - MAX_CONCURRENCY=1
+      - PORTAL_ENABLED=true
+      # Optional Gemini backend (PLAN §12 A-007): local stays the default.
+      # The key is passed through from the host environment, never stored.
+      - INFERENCE_BACKEND=${INFERENCE_BACKEND:-local}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      # HF_HUB_OFFLINE stays on (set in the image): the only outbound call
+      # is the optional gateway call in gemini mode.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    ulimits:
+      core: 0            # no core dumps holding audio (PRIVACY §3)
+    volumes:
+      - ./reports:/app/reports:ro   # bench/eval/load JSON for /portal (aggregates only)
+    mem_limit: 3g
+    # No hard `cpus:` cap: Docker refuses to start if the cap exceeds the host's cores.
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz',timeout=2).status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 90s
+      retries: 3

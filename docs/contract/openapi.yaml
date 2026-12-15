@@ -1,0 +1,693 @@
+openapi: 3.1.0
+info:
+  title: Caller Attribute Inference API
+  version: 1.2.0   # 1.1.0: metrics surface; 1.2.0: eval-gemini-latest.json report
+  summary: Estimate gender, age bracket and language of a caller from audio alone.
+  description: |
+    Authoritative contract for the REST surface of the Caller Attribute Inference service.
+    The streaming surface (`WS /ws/analyze`) is specified in `asyncapi.yaml`, which reuses
+    `AnalyzeResponse` from this file.
+
+    Change protocol: edit this file first, review the diff, then change code.
+    See `API_CONTRACT.md` §7.
+servers:
+  - url: http://localhost:8000
+    description: Local docker compose
+tags:
+  - name: inference
+  - name: ops
+  - name: metrics
+paths:
+  /analyze:
+    post:
+      tags: [inference]
+      operationId: analyze
+      summary: Estimate caller attributes from one audio clip
+      description: |
+        Upload one audio clip (typically 3–10 s of a call). The service decodes it in memory,
+        assesses quality, and returns all three attributes.
+
+        - Undecodable, empty, silent or speech-free uploads are **not** errors: they return `200`
+          with `audio_quality: insufficient` and every attribute `unknown`.
+        - `unknown` always carries `confidence: 0`.
+        - Audio is never persisted beyond the request.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [audio]
+              properties:
+                audio:
+                  type: string
+                  contentMediaType: application/octet-stream
+                  description: |
+                    The audio file. Any common container/codec: WAV (PCM/μ-law), MP3, FLAC,
+                    OGG/Opus, WebM/Opus, MP4/AAC. Format is detected from the bytes; the part's
+                    Content-Type is advisory only. Maximum size is `MAX_UPLOAD_MB` (default 10 MB);
+                    audio beyond `MAX_AUDIO_SECONDS` (default 60 s) is ignored.
+                contact_id:
+                  type: string
+                  format: uuid
+                  description: Optional caller/contact identifier. Echoed back unchanged; a UUIDv4 is generated when absent.
+            encoding:
+              audio:
+                contentType: audio/*, video/webm, application/octet-stream
+      responses:
+        '200':
+          description: Analysis completed (including the `insufficient` outcome).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Server-Timing:
+              $ref: '#/components/headers/ServerTiming'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyzeResponse'
+              examples:
+                good:
+                  summary: Clean 5 s clip
+                  value:
+                    contact_id: 3f1d2c9e-8a4b-4f61-9c2e-7d5b0a1e6f42
+                    gender: { prediction: female, confidence: 0.94 }
+                    age_bracket: { prediction: 31-45, confidence: 0.56 }
+                    language: { prediction: en, confidence: 0.88 }
+                    processing_ms: 214
+                    audio_quality: good
+                degraded:
+                  summary: Road noise around 7 dB SNR; confidence capped, age abstains
+                  value:
+                    contact_id: 0b8e5f7a-2c3d-4e5f-8a9b-1c2d3e4f5a6b
+                    gender: { prediction: male, confidence: 0.71 }
+                    age_bracket: { prediction: unknown, confidence: 0 }
+                    language: { prediction: hi, confidence: 0.52 }
+                    processing_ms: 236
+                    audio_quality: degraded
+                insufficient:
+                  summary: Silence, too-short or undecodable upload
+                  value:
+                    contact_id: 9a7b6c5d-4e3f-4a1b-8c9d-0e1f2a3b4c5d
+                    gender: { prediction: unknown, confidence: 0 }
+                    age_bracket: { prediction: unknown, confidence: 0 }
+                    language: { prediction: unknown, confidence: 0 }
+                    processing_ms: 18
+                    audio_quality: insufficient
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/Internal'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      tags: [ops]
+      operationId: healthz
+      summary: Liveness. 200 as soon as the process serves HTTP.
+      responses:
+        '200':
+          description: Process is alive.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok]
+                properties:
+                  ok: { type: boolean, const: true }
+  /readyz:
+    get:
+      tags: [ops]
+      operationId: readyz
+      summary: Readiness. 200 only once every model is loaded and warmed up.
+      responses:
+        '200':
+          description: Ready to serve `/analyze`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /stats:
+    get:
+      tags: [metrics]
+      operationId: stats
+      summary: Live pipeline metrics (aggregates only)
+      description: |
+        Aggregates over the last `STATS_WINDOW` completed analyses (default 1000) plus counters
+        since process start. Served before readiness too (`ready: false`). Contains no audio, no
+        per-request records, no contact IDs and, unless `STATS_LABEL_COUNTS=true`, no predicted
+        labels. Metric definitions and targets: `docs/METRICS.md`.
+        Exists only when `PORTAL_ENABLED=true` (default); otherwise 404.
+      responses:
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '200':
+          description: Current metrics snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Stats'
+              example:
+                uptime_s: 842.5
+                ready: true
+                window: 120
+                counters:
+                  requests_total: 131
+                  by_status: { '200': 128, '413': 1, '503': 2 }
+                  rejected: { overloaded: 2, model_loading: 0, payload_too_large: 1 }
+                  estimator_errors: 0
+                  estimator_timeouts: 0
+                  decode_errors: 3
+                  ws_sessions: 4
+                latency_ms:
+                  total: { n: 120, p50: 214, p95: 341, p99: 402, max: 455 }
+                  decode: { n: 120, p50: 14, p95: 27, p99: 31, max: 40 }
+                  quality: { n: 120, p50: 12, p95: 19, p99: 22, max: 25 }
+                  age_gender: { n: 114, p50: 168, p95: 262, p99: 301, max: 330 }
+                  language: { n: 114, p50: 61, p95: 88, p99: 97, max: 104 }
+                queue_wait_ms: { n: 120, p50: 0, p95: 35, p99: 80, max: 120 }
+                rtf: { n: 120, p50: 0.043, p95: 0.068, p99: 0.08, max: 0.091 }
+                throughput_rps_1m: 1.9
+                inflight: 1
+                quality: { good: 92, degraded: 22, insufficient: 6 }
+                reasons: { low_snr: 15, short_speech: 9, no_speech: 3, decode_error: 3, narrowband: 2 }
+                attributes:
+                  gender: { coverage: 0.93, confidence_hist: [0, 0, 0, 0, 0, 0, 6, 14, 31, 55] }
+                  age_bracket: { coverage: 0.71, confidence_hist: [0, 0, 0, 7, 19, 33, 18, 4, 0, 0] }
+                  language: { coverage: 0.86, confidence_hist: [0, 0, 0, 0, 5, 9, 17, 25, 22, 20] }
+                startup:
+                  model_load_ms: { vad: 140, age_gender: 6200, language: 2100 }
+                  time_to_ready_ms: 9400
+                system:
+                  rss_mb: 1480.5
+                  cpu_count: 4
+                  torch_threads: 2
+                  quantized: true
+                  models:
+                    age_gender: audeering wav2vec2-large-robust-6-ft-age-gender (int8)
+                    language: speechbrain lang-id-voxlingua107-ecapa
+                    vad: silero-vad 5
+  /reports/{name}:
+    get:
+      tags: [metrics]
+      operationId: report
+      summary: Latest offline report written by the bench, eval or load script
+      description: |
+        Read-only view of `reports/<name>` (aggregates only, no audio). 404 when the script has
+        not been run yet (the portal then shows the command that produces it) or when
+        `PORTAL_ENABLED=false`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [bench-latest.json, eval-latest.json, eval-gemini-latest.json, load-latest.json]
+      responses:
+        '200':
+          description: The report.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/BenchReport'
+                  - $ref: '#/components/schemas/EvalReport'
+                  - $ref: '#/components/schemas/LoadReport'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /portal:
+    get:
+      tags: [metrics]
+      operationId: portal
+      summary: Metrics portal (SLO scorecard, live latency, quality, accuracy, calibration, bench, load).
+      description: Exists only when `PORTAL_ENABLED=true` (default); otherwise 404.
+      responses:
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '200':
+          description: HTML page; reads `/stats` and `/reports/*`.
+          content:
+            text/html:
+              schema: { type: string }
+  /:
+    get:
+      tags: [ops]
+      operationId: ui
+      summary: Minimal web UI (record, upload, live).
+      responses:
+        '200':
+          description: HTML page.
+          content:
+            text/html:
+              schema: { type: string }
+components:
+  headers:
+    XRequestId:
+      description: Correlation ID. Echoes a valid inbound `X-Request-ID` (`^[A-Za-z0-9._-]{1,64}$`) or a generated one.
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' }
+    ServerTiming:
+      description: Per-stage durations in ms (W3C Server-Timing), e.g. `decode;dur=14, quality;dur=12, age_gender;dur=168, language;dur=61, total;dur=214`. Diagnostic; stage names may change without a version bump.
+      schema: { type: string }
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: { type: integer, minimum: 1 }
+  responses:
+    PayloadTooLarge:
+      description: Request body exceeds `MAX_UPLOAD_MB`.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: urn:vai:problem:payload-too-large
+            title: Payload too large
+            status: 413
+            detail: Upload exceeds 10 MB.
+            request_id: 7f3c2a1b9d8e4f60a1b2c3d4e5f60718
+    ValidationError:
+      description: The `audio` part is missing or `contact_id` is not a UUID.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: urn:vai:problem:validation-error
+            title: Invalid request
+            status: 422
+            detail: Field 'audio' is required.
+            request_id: 7f3c2a1b9d8e4f60a1b2c3d4e5f60718
+            errors:
+              - { loc: [body, audio], msg: Field required }
+    Unavailable:
+      description: Models still loading (`model-loading`) or admission queue full (`overloaded`). Retry after `Retry-After` seconds.
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+        X-Request-ID: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: urn:vai:problem:overloaded
+            title: Service overloaded
+            status: 503
+            detail: Too many concurrent analyses; retry shortly.
+            request_id: 7f3c2a1b9d8e4f60a1b2c3d4e5f60718
+    NotFound:
+      description: The report has not been produced yet, or the metrics surface is disabled (`PORTAL_ENABLED=false`).
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+          example:
+            type: urn:vai:problem:not-found
+            title: Report not found
+            status: 404
+            detail: Run `python -m scripts.eval` to produce eval-latest.json.
+            request_id: 7f3c2a1b9d8e4f60a1b2c3d4e5f60718
+    Internal:
+      description: Unexpected server error. No internals are exposed; correlate with `request_id` in logs.
+      headers:
+        X-Request-ID: { $ref: '#/components/headers/XRequestId' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Confidence:
+      type: number
+      minimum: 0
+      maximum: 1
+      description: |
+        Calibrated probability that `prediction` is correct, rounded to 2 decimals.
+        Already reduced for degraded audio. Exactly 0 when `prediction` is `unknown`.
+    GenderAttribute:
+      type: object
+      additionalProperties: false
+      required: [prediction, confidence]
+      properties:
+        prediction:
+          type: string
+          enum: [male, female, unknown]
+          description: |
+            `unknown` when audio is insufficient, the model is not confident enough,
+            or the voice is scored as a child.
+        confidence: { $ref: '#/components/schemas/Confidence' }
+      if:
+        properties: { prediction: { const: unknown } }
+      then:
+        properties: { confidence: { const: 0 } }
+      else:
+        properties: { confidence: { exclusiveMinimum: 0 } }
+    AgeBracketAttribute:
+      type: object
+      additionalProperties: false
+      required: [prediction, confidence]
+      properties:
+        prediction:
+          type: string
+          enum: ['18-30', '31-45', '46-60', '60+', unknown]
+          description: |
+            Integer-age brackets: 18-30 = 18..30, 31-45 = 31..45, 46-60 = 46..60, 60+ = 61 and over
+            (age 60 belongs to `46-60`). Children (under 18) yield `unknown`.
+        confidence: { $ref: '#/components/schemas/Confidence' }
+      if:
+        properties: { prediction: { const: unknown } }
+      then:
+        properties: { confidence: { const: 0 } }
+      else:
+        properties: { confidence: { exclusiveMinimum: 0 } }
+    LanguageAttribute:
+      type: object
+      additionalProperties: false
+      required: [prediction, confidence]
+      properties:
+        prediction:
+          type: string
+          pattern: '^(unknown|[a-z]{2,3})$'
+          description: |
+            Spoken language as a lowercase BCP 47 primary language subtag: ISO 639-1 where one
+            exists (`en`, `hi`, `ta`), otherwise ISO 639-3 (`haw`, `ceb`). `unknown` for
+            insufficient audio or low confidence (including heavily code-switched speech).
+          examples: [en, hi, ta, te, bn, mr, unknown]
+        confidence: { $ref: '#/components/schemas/Confidence' }
+      if:
+        properties: { prediction: { const: unknown } }
+      then:
+        properties: { confidence: { const: 0 } }
+      else:
+        properties: { confidence: { exclusiveMinimum: 0 } }
+    AudioQuality:
+      type: string
+      enum: [good, degraded, insufficient]
+      description: |
+        `good`: enough clean speech; predictions at full confidence.
+        `degraded`: usable but noisy, short, clipped or narrowband; confidences are reduced.
+        `insufficient`: cannot be trusted (undecodable, silent, under 1 s of speech, or SNR under 0 dB); every attribute is `unknown`.
+    AnalyzeResponse:
+      type: object
+      additionalProperties: false
+      required: [contact_id, gender, age_bracket, language, processing_ms, audio_quality]
+      properties:
+        contact_id:
+          type: string
+          format: uuid
+          description: Echo of the request's `contact_id`, or a generated UUIDv4.
+        gender: { $ref: '#/components/schemas/GenderAttribute' }
+        age_bracket: { $ref: '#/components/schemas/AgeBracketAttribute' }
+        language: { $ref: '#/components/schemas/LanguageAttribute' }
+        processing_ms:
+          type: integer
+          minimum: 0
+          description: Server-side time from handler entry to response, in ms (excludes network and multipart upload time).
+        audio_quality: { $ref: '#/components/schemas/AudioQuality' }
+      if:
+        properties: { audio_quality: { const: insufficient } }
+      then:
+        properties:
+          gender: { properties: { prediction: { const: unknown } } }
+          age_bracket: { properties: { prediction: { const: unknown } } }
+          language: { properties: { prediction: { const: unknown } } }
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [ready, models]
+      properties:
+        ready: { type: boolean, const: true }
+        models:
+          type: object
+          description: |
+            Model name to revision/status, e.g.
+            `{"age_gender": "audeering 6L int8", "language": "voxlingua107", "vad": "silero v5"}`.
+          additionalProperties: { type: string }
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          enum:
+            - urn:vai:problem:payload-too-large
+            - urn:vai:problem:validation-error
+            - urn:vai:problem:model-loading
+            - urn:vai:problem:overloaded
+            - urn:vai:problem:not-found
+            - urn:vai:problem:internal
+        title: { type: string }
+        status: { type: integer, enum: [404, 413, 422, 500, 503] }
+        detail: { type: string }
+        instance: { type: string }
+        request_id: { type: string }
+        errors:
+          type: array
+          description: Present only for `validation-error`.
+          items:
+            type: object
+            required: [loc, msg]
+            properties:
+              loc:
+                type: array
+                items: { type: [string, integer] }
+              msg: { type: string }
+    # ---------- Metrics (GET /stats, GET /reports/{name}) ----------
+    Percentiles:
+      type: object
+      additionalProperties: false
+      required: [n, p50, p95, p99, max]
+      description: Nearest-rank percentiles over the samples present; values are null when n is 0.
+      properties:
+        n: { type: integer, minimum: 0 }
+        p50: { type: [number, 'null'] }
+        p95: { type: [number, 'null'] }
+        p99: { type: [number, 'null'] }
+        max: { type: [number, 'null'] }
+    StageLatencies:
+      type: object
+      description: Per-stage percentiles in ms. Stages absent from the sample are omitted; `total` is always present.
+      required: [total]
+      propertyNames:
+        enum: [total, decode, preprocess, quality, age_gender, language, gemini, policy]
+      additionalProperties: { $ref: '#/components/schemas/Percentiles' }
+    AttributeStats:
+      type: object
+      additionalProperties: false
+      required: [coverage, confidence_hist]
+      properties:
+        coverage:
+          type: [number, 'null']
+          minimum: 0
+          maximum: 1
+          description: Share of inferred requests (quality not `insufficient`) where the attribute is not `unknown`.
+        confidence_hist:
+          type: array
+          items: { type: integer, minimum: 0 }
+          minItems: 10
+          maxItems: 10
+          description: Counts of non-unknown confidences in bins [0,0.1), [0.1,0.2) … [0.9,1.0].
+        label_counts:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+          description: Present only when `STATS_LABEL_COUNTS=true` (off by default for privacy).
+    Stats:
+      type: object
+      additionalProperties: false
+      required: [uptime_s, ready, window, counters, latency_ms, queue_wait_ms, rtf, throughput_rps_1m, inflight, quality, reasons, attributes, startup, system]
+      properties:
+        uptime_s: { type: number, minimum: 0 }
+        ready: { type: boolean }
+        window:
+          type: integer
+          minimum: 0
+          description: Completed analyses (REST and WS) currently in the rolling window.
+        counters:
+          type: object
+          additionalProperties: false
+          required: [requests_total, by_status, rejected, estimator_errors, estimator_timeouts, decode_errors, ws_sessions]
+          properties:
+            requests_total: { type: integer, minimum: 0 }
+            by_status:
+              type: object
+              propertyNames: { pattern: '^[1-5][0-9]{2}$' }
+              additionalProperties: { type: integer, minimum: 0 }
+            rejected:
+              type: object
+              additionalProperties: false
+              required: [overloaded, model_loading, payload_too_large]
+              properties:
+                overloaded: { type: integer, minimum: 0 }
+                model_loading: { type: integer, minimum: 0 }
+                payload_too_large: { type: integer, minimum: 0 }
+            estimator_errors: { type: integer, minimum: 0 }
+            estimator_timeouts: { type: integer, minimum: 0 }
+            decode_errors: { type: integer, minimum: 0 }
+            ws_sessions: { type: integer, minimum: 0 }
+        latency_ms: { $ref: '#/components/schemas/StageLatencies' }
+        queue_wait_ms: { $ref: '#/components/schemas/Percentiles' }
+        rtf:
+          $ref: '#/components/schemas/Percentiles'
+          description: Real-time factor, processing_ms / audio_ms.
+        throughput_rps_1m: { type: number, minimum: 0 }
+        inflight: { type: integer, minimum: 0 }
+        quality:
+          type: object
+          additionalProperties: false
+          required: [good, degraded, insufficient]
+          properties:
+            good: { type: integer, minimum: 0 }
+            degraded: { type: integer, minimum: 0 }
+            insufficient: { type: integer, minimum: 0 }
+        reasons:
+          type: object
+          propertyNames:
+            enum: [decode_error, empty, too_short, silence, no_speech, short_speech, very_low_snr, low_snr, clipping, narrowband]
+          additionalProperties: { type: integer, minimum: 0 }
+        attributes:
+          type: object
+          additionalProperties: false
+          required: [gender, age_bracket, language]
+          properties:
+            gender: { $ref: '#/components/schemas/AttributeStats' }
+            age_bracket: { $ref: '#/components/schemas/AttributeStats' }
+            language: { $ref: '#/components/schemas/AttributeStats' }
+        startup:
+          type: object
+          additionalProperties: false
+          required: [model_load_ms, time_to_ready_ms]
+          properties:
+            model_load_ms:
+              type: object
+              additionalProperties: { type: integer, minimum: 0 }
+            time_to_ready_ms: { type: [integer, 'null'], minimum: 0 }
+        system:
+          type: object
+          additionalProperties: false
+          required: [rss_mb, cpu_count, torch_threads, quantized, models]
+          properties:
+            rss_mb: { type: number, minimum: 0 }
+            cpu_count: { type: integer, minimum: 1 }
+            torch_threads: { type: integer, minimum: 1 }
+            quantized: { type: boolean }
+            models:
+              type: object
+              additionalProperties: { type: string }
+    ReportEnvelope:
+      type: object
+      required: [kind, created, config]
+      properties:
+        kind: { type: string, enum: [bench, eval, load] }
+        created: { type: string, format: date-time }
+        config:
+          type: object
+          description: Script arguments and service settings used for the run (no paths to audio).
+    BenchReport:
+      allOf:
+        - $ref: '#/components/schemas/ReportEnvelope'
+        - type: object
+          required: [kind, clip_s, results, chosen]
+          properties:
+            kind: { const: bench }
+            clip_s: { type: number, exclusiveMinimum: 0 }
+            results:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [name, quantized, parallel, runs, latency_ms, rtf]
+                properties:
+                  name: { type: string, description: 'e.g. "int8-parallel"' }
+                  quantized: { type: boolean }
+                  parallel: { type: boolean }
+                  runs: { type: integer, minimum: 1 }
+                  latency_ms: { $ref: '#/components/schemas/StageLatencies' }
+                  rtf: { $ref: '#/components/schemas/Percentiles' }
+            chosen: { type: string, description: Name of the configuration the service runs. }
+    EvalSlice:
+      type: object
+      required: [n, coverage, selective_acc, overall_acc, ece]
+      properties:
+        n: { type: integer, minimum: 0 }
+        coverage: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        selective_acc: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        overall_acc: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        balanced_acc: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        macro_f1: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        ece: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        brier: { type: [number, 'null'], minimum: 0 }
+        confusion:
+          type: object
+          required: [labels, matrix]
+          description: Rows are true labels, columns are predicted labels (including `unknown`).
+          properties:
+            labels: { type: array, items: { type: string } }
+            matrix:
+              type: array
+              items: { type: array, items: { type: integer, minimum: 0 } }
+        reliability:
+          type: array
+          items:
+            type: object
+            required: [bin_lo, bin_hi, n, mean_conf, acc]
+            properties:
+              bin_lo: { type: number }
+              bin_hi: { type: number }
+              n: { type: integer, minimum: 0 }
+              mean_conf: { type: [number, 'null'] }
+              acc: { type: [number, 'null'] }
+    EvalAttribute:
+      type: object
+      required: [slices]
+      properties:
+        slices:
+          type: object
+          description: Keyed by slice, e.g. `all`, `quality:good`, `quality:degraded`, and (deferred) `snr10`, `telephony`.
+          required: [all]
+          additionalProperties: { $ref: '#/components/schemas/EvalSlice' }
+        age_mae_years:
+          type: [number, 'null']
+          description: Age attribute only; regressed age vs CV decade midpoint.
+    EvalReport:
+      allOf:
+        - $ref: '#/components/schemas/ReportEnvelope'
+        - type: object
+          required: [kind, dataset, n, attributes, latency_ms]
+          properties:
+            kind: { const: eval }
+            dataset: { type: string, description: 'e.g. "common_voice <version> en test"' }
+            n: { type: integer, minimum: 0 }
+            attributes:
+              type: object
+              additionalProperties: false
+              properties:
+                gender: { $ref: '#/components/schemas/EvalAttribute' }
+                age_bracket: { $ref: '#/components/schemas/EvalAttribute' }
+                language: { $ref: '#/components/schemas/EvalAttribute' }
+            latency_ms: { $ref: '#/components/schemas/StageLatencies' }
+    LoadReport:
+      allOf:
+        - $ref: '#/components/schemas/ReportEnvelope'
+        - type: object
+          required: [kind, steps, max_rps_at_slo]
+          properties:
+            kind: { const: load }
+            steps:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [concurrency, requests, achieved_rps, latency_ms, rejected_rate]
+                properties:
+                  concurrency: { type: integer, minimum: 1 }
+                  requests: { type: integer, minimum: 1 }
+                  achieved_rps: { type: number, minimum: 0 }
+                  latency_ms: { $ref: '#/components/schemas/Percentiles' }
+                  rejected_rate: { type: number, minimum: 0, maximum: 1 }
+            max_rps_at_slo:
+              type: [number, 'null']
+              description: Highest achieved_rps among steps with p95 < 500 ms and rejected_rate = 0.

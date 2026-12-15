@@ -1,0 +1,217 @@
+/* Voice attribute assessment UI — minimal, readable, offline.
+ * No external fonts or resources; system faces only. Visible focus
+ * everywhere (LLD §11 accessibility). */
+
+:root {
+  --ink: #1c2330;
+  --muted: #5a6474;
+  --line: #d3d9e3;
+  --card: #ffffff;
+  --bg: #f4f6f9;
+  --accent: #2b5bd7;
+  --accent-hover: #1f49b0;
+  --danger: #b3261e;
+  --focus: #7c3aed;
+  --good-bg: #e2f5e7;
+  --good-ink: #14572a;
+  --degraded-bg: #fdf1d6;
+  --degraded-ink: #7a5410;
+  --bad-bg: #fbe4e4;
+  --bad-ink: #8a2424;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+  max-width: 46rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0 0 0.25rem;
+}
+
+h2 {
+  font-size: 1.05rem;
+  margin: 0 0 0.75rem;
+}
+
+.intro,
+.hint,
+.meta,
+.status,
+.note,
+.quality-meaning {
+  color: var(--muted);
+}
+
+.hint {
+  font-size: 0.9rem;
+  margin: 0 0 0.5rem;
+  display: block;
+}
+
+.note {
+  background: var(--degraded-bg);
+  border: 1px solid #e6cf9b;
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+button {
+  font: inherit;
+  padding: 0.45rem 1.1rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button:disabled {
+  border-color: var(--line);
+  background: #e7eaf0;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* The Record button doubles as Stop while the mic is open. */
+#record-btn[aria-pressed="true"] {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.timer {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visible focus outlines on every interactive control (keyboard safety). */
+a:focus,
+a:focus-visible,
+button:focus,
+button:focus-visible,
+input:focus,
+input:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.error {
+  border: 1px solid #d98c8c;
+  border-left: 5px solid var(--danger);
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  margin: 1rem 0;
+}
+
+.result .attr {
+  display: grid;
+  grid-template-columns: 7.5rem 1fr 9rem 3rem;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed var(--line);
+}
+
+.attr-name {
+  font-weight: 600;
+}
+
+.attr-value.muted {
+  color: var(--muted);
+  font-style: italic;
+}
+
+meter {
+  width: 100%;
+  height: 1rem;
+}
+
+.attr-pct {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.badge-good {
+  background: var(--good-bg);
+  color: var(--good-ink);
+}
+
+.badge-degraded {
+  background: var(--degraded-bg);
+  color: var(--degraded-ink);
+}
+
+.badge-insufficient {
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+}
+
+.quality-line {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.quality-meaning {
+  margin-left: 0.4rem;
+}
+
+.meta {
+  font-size: 0.9rem;
+  margin: 0.25rem 0 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+.portal-link {
+  margin-top: 1.5rem;
+}
+
+@media (max-width: 480px) {
+  .result .attr {
+    grid-template-columns: 6rem 1fr 3rem;
+  }
+
+  .result .attr meter {
+    grid-column: 1 / -1;
+  }
+}
