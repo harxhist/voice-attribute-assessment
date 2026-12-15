@@ -2,7 +2,7 @@
 
 A FastAPI service that estimates a caller's **gender**, **age bracket** and **language** from audio alone. It returns a confidence for each, plus an honest `audio_quality` flag. It runs on CPU with `docker compose up` using only public model weights, and it never stores audio.
 
-The original assessment brief is in [docs/ASSESSMENT_BRIEF.md](docs/ASSESSMENT_BRIEF.md). The plan, design, contract and decision records are in [docs/](docs/README.md).
+The original assessment brief is in [docs/ASSESSMENT_BRIEF.md](docs/ASSESSMENT_BRIEF.md). **Start with [docs/RUNBOOK.md](docs/RUNBOOK.md)** to run and verify it, and [docs/BUILD_SUMMARY.md](docs/BUILD_SUMMARY.md) for what was built, how, and the machine resources used. The plan, design, contract and decision records are in [docs/](docs/README.md).
 
 ## Results
 

@@ -17,6 +17,9 @@ Planning and design documents for the Dialflo voice-attribute assessment: gender
 | 9 | [TEST_PLAN.md](TEST_PLAN.md) | Test strategy and case list per phase |
 | 10 | [OPERATIONS.md](OPERATIONS.md) | Docker, configuration, health, portal, failure matrix, troubleshooting |
 | 11 | [PRIVACY.md](PRIVACY.md) | How audio stays ephemeral, and how that is verified |
+| 12 | [RUNBOOK.md](RUNBOOK.md) | Set up, run, verify, reproduce every number, operate, troubleshoot |
+| 13 | [BUILD_SUMMARY.md](BUILD_SUMMARY.md) | What we built, timeline, how the agents worked, findings, and machine resources used |
+| — | [ASSESSMENT_BRIEF.md](ASSESSMENT_BRIEF.md) | The original assessment brief |
 
 ## Conventions
 
