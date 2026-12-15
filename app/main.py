@@ -1,49 +1,285 @@
-"""POST /analyze — take caller audio, return estimated attributes.
+"""FastAPI app factory: POST /analyze, /healthz, /readyz, static UI mount.
 
-The skeleton wires the request/response and timing; the real work is in audio.py
-(decode + quality) and inference.py (your model). It returns the full contract so
-the shape is stable even though only the attribute you implement will be populated.
+See docs/LLD.md §9.2–§9.3 and §14. The Predictor contract is in LLD §9.1
+(`Predictor(settings)`, `.load()`, `.ready`, `.analyze(raw)`, `.close()`,
+`.load_ms`); tests inject a fake with the same surface via
+`create_app(predictor=...)`.
 
-Privacy: the uploaded bytes live only for the duration of the request — do not
-persist them. (Document how you guarantee this in your README.)
+Privacy (ADR-0008): uploaded audio lives only for the duration of the
+request — decoded from memory, never written to disk, dropped (`del raw`)
+as soon as inference returns, and never logged.
 """
+
 from __future__ import annotations
 
-import time
+import asyncio
+import contextlib
+import logging
 import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from time import perf_counter
+from typing import Any, AsyncIterator
 
-from fastapi import FastAPI, File, UploadFile
+import anyio
+from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi.staticfiles import StaticFiles
+from starlette.formparsers import MultiPartParser
 
-from app.audio import assess_quality, load_audio
+from app.config import Settings, get_settings
+from app.errors import ProblemError, register_exception_handlers
 from app.inference import Predictor
 from app.models import AnalyzeResponse
+from app.observability import RequestIdMiddleware, configure_logging
+from app.timing import StageTimer
+from app.types import AnalysisResult, QualityReport
 
-app = FastAPI(title="Caller Attribute Inference")
-predictor = Predictor()
+log = logging.getLogger(__name__)
+
+_CHUNK_BYTES = 64 * 1024
+_MB = 2**20
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-@app.get("/healthz")
-async def healthz() -> dict:
-    return {"ok": True}
+def _problem_response(description: str) -> dict[str, Any]:
+    return {
+        "description": description,
+        "content": {
+            "application/problem+json": {
+                "schema": {"$ref": "#/components/schemas/Problem"}
+            }
+        },
+    }
 
 
-@app.post("/analyze", response_model=AnalyzeResponse)
-async def analyze(audio: UploadFile = File(...)) -> AnalyzeResponse:
-    t0 = time.perf_counter()
-    raw = await audio.read()
+_ANALYZE_PROBLEM_RESPONSES: dict[int, dict[str, Any]] = {
+    413: _problem_response("Body exceeds MAX_UPLOAD_MB."),
+    422: _problem_response("Missing audio part or invalid contact_id."),
+    500: _problem_response("Unexpected failure."),
+    503: _problem_response("Models still loading, or admission queue full."),
+}
 
-    # TODO: decode + quality-check (see audio.py). Handle failures gracefully —
-    # a bad upload should return audio_quality="insufficient", not a 500.
-    wave, sr = load_audio(raw)
-    quality = assess_quality(wave, sr)
 
-    attrs = predictor.predict(wave, sr)
+def _declared_length(request: Request) -> int | None:
+    raw = request.headers.get("content-length")
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value >= 0 else None
 
-    return AnalyzeResponse(
-        contact_id=str(uuid.uuid4()),
-        gender=attrs["gender"],
-        age_bracket=attrs["age_bracket"],
-        language=attrs["language"],
-        processing_ms=int((time.perf_counter() - t0) * 1000),
-        audio_quality=quality,
+
+def _too_large(cap: int) -> ProblemError:
+    return ProblemError(
+        413,
+        "payload-too-large",
+        "Payload too large",
+        f"Upload exceeds {cap // _MB} MB.",
     )
+
+
+async def read_capped(request: Request, audio: UploadFile, cap: int) -> bytes:
+    """Read the upload in 64 KiB chunks, rejecting anything over `cap` (413).
+
+    The Content-Length header is checked first for a fast rejection, then the
+    stream is capped byte by byte (LLD §9.2). The upload is closed on the
+    rejection path so nothing lingers.
+    """
+    try:
+        if (declared := _declared_length(request)) is not None and declared > cap:
+            raise _too_large(cap)
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            chunk = await audio.read(_CHUNK_BYTES)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > cap:
+                raise _too_large(cap)
+            chunks.append(chunk)
+        return b"".join(chunks)
+    except ProblemError:
+        await audio.close()
+        log.info(
+            "request.rejected", extra={"status": 413, "reason": "payload-too-large"}
+        )
+        raise
+
+
+def _model_loading() -> ProblemError:
+    return ProblemError(
+        503,
+        "model-loading",
+        "Models still loading",
+        "The models are still loading; retry shortly.",
+        retry_after=5,
+    )
+
+
+def _models_info(load_ms: dict[str, int]) -> dict[str, str]:
+    return {name: f"loaded in {ms} ms" for name, ms in load_ms.items()}
+
+
+def _log_rejected(status: int, reason: str) -> None:
+    log.info("request.rejected", extra={"status": status, "reason": reason})
+
+
+def _log_analyze_done(
+    settings: Settings,
+    bytes_in: int,
+    timings_ms: dict[str, int],
+    quality: QualityReport | None,
+    body: AnalyzeResponse,
+) -> None:
+    extra: dict[str, Any] = {
+        "status": 200,
+        "bytes": bytes_in,
+        "timings_ms": timings_ms,
+        "audio_quality": body.audio_quality,
+    }
+    if quality is not None:
+        extra["duration_s"] = quality.duration_s
+        extra["voiced_s"] = quality.voiced_s
+        if quality.snr_db is not None:
+            extra["snr_db"] = quality.snr_db
+        if quality.reasons:
+            extra["quality_reasons"] = list(quality.reasons)
+    if settings.log_predictions:
+        extra["predictions"] = {
+            "gender": body.gender.prediction,
+            "age_bracket": body.age_bracket.prediction,
+            "language": body.language.prediction,
+        }
+    log.info("analyze.done", extra=extra)
+
+
+def _raise_multipart_spool(max_bytes: int) -> None:
+    """Keep multipart uploads out of the OS temp dir (PRIVACY §3, TC-PR1).
+
+    Starlette spools file parts to disk above this threshold, so raise it to
+    the upload cap. Starlette 0.41.x calls the threshold `max_file_size`;
+    newer versions (0.47+) call it `spool_max_size`.
+    """
+    if hasattr(MultiPartParser, "spool_max_size"):
+        MultiPartParser.spool_max_size = max_bytes
+    else:
+        MultiPartParser.max_file_size = max_bytes
+
+
+def create_app(
+    settings: Settings | None = None, predictor: Predictor | None = None
+) -> FastAPI:
+    """Build the service. Nothing heavy happens here or at import time."""
+    s = settings or get_settings()
+    p = predictor or Predictor(s)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        configure_logging(s.log_level)
+        _raise_multipart_spool(s.max_upload_bytes)
+        app.state.limiter = anyio.CapacityLimiter(s.max_concurrency)
+        # Load in a background thread so /healthz answers at once (LLD §9.1).
+        loader = asyncio.create_task(asyncio.to_thread(p.load))
+        try:
+            yield
+        finally:
+            loader.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await loader
+            p.close()
+
+    app = FastAPI(
+        title="Caller Attribute Inference API",
+        version="1.2.0",
+        lifespan=lifespan,
+    )
+    app.state.predictor = p
+    app.state.settings = s
+    app.add_middleware(RequestIdMiddleware)
+    register_exception_handlers(app)
+
+    @app.get("/healthz")
+    async def healthz() -> dict[str, bool]:
+        return {"ok": True}
+
+    @app.get("/readyz")
+    async def readyz(request: Request) -> dict[str, Any]:
+        predictor_: Predictor = request.app.state.predictor
+        if not predictor_.ready:
+            raise _model_loading()
+        load_ms = dict(getattr(predictor_, "load_ms", None) or {})
+        return {"ready": True, "models": _models_info(load_ms)}
+
+    @app.post(
+        "/analyze",
+        response_model=AnalyzeResponse,
+        responses=_ANALYZE_PROBLEM_RESPONSES,
+    )
+    async def analyze(
+        request: Request,
+        response: Response,
+        audio: UploadFile = File(...),
+        contact_id: uuid.UUID | None = Form(default=None),
+    ) -> AnalyzeResponse:
+        t0 = perf_counter()
+        settings_: Settings = request.app.state.settings
+        predictor_: Predictor = request.app.state.predictor
+        if not predictor_.ready:
+            await audio.close()
+            _log_rejected(503, "model-loading")
+            raise _model_loading()
+        raw = await read_capped(request, audio, settings_.max_upload_bytes)
+        bytes_in = len(raw)
+        try:
+            try:
+                with anyio.fail_after(settings_.queue_timeout_ms / 1000.0):
+                    await request.app.state.limiter.acquire()
+            except TimeoutError:
+                raise ProblemError(
+                    503,
+                    "overloaded",
+                    "Service overloaded",
+                    "Too many concurrent analyses; retry shortly.",
+                    retry_after=1,
+                )
+            t_infer = perf_counter()
+            try:
+                result: AnalysisResult = await anyio.to_thread.run_sync(
+                    predictor_.analyze, raw
+                )
+            finally:
+                request.app.state.limiter.release()
+                del raw  # drop the only reference to the audio bytes (ADR-0008)
+        finally:
+            await audio.close()
+
+        timings_ms = dict(result.timings_ms)
+        timings_ms["total"] = int((perf_counter() - t_infer) * 1000)
+        timer = StageTimer()
+        for name, ms in timings_ms.items():
+            timer.record(name, ms)
+        response.headers["Server-Timing"] = timer.server_timing()
+
+        quality = result.quality
+        body = AnalyzeResponse(
+            contact_id=str(contact_id or uuid.uuid4()),
+            gender=result.gender,
+            age_bracket=result.age_bracket,
+            language=result.language,
+            processing_ms=int((perf_counter() - t0) * 1000),
+            audio_quality=quality.label if quality is not None else "insufficient",
+        )
+        _log_analyze_done(settings_, bytes_in, timings_ms, quality, body)
+        return body
+
+    # Mounted last so the exact routes above always win (LLD §9.3).
+    if _STATIC_DIR.is_dir():
+        app.mount("/", StaticFiles(directory=str(_STATIC_DIR), html=True), name="ui")
+
+    return app
+
+
+app = create_app()
