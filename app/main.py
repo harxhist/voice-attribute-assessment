@@ -24,7 +24,7 @@ from time import monotonic, perf_counter
 from typing import Any, AsyncIterator, Literal
 
 import anyio
-from fastapi import FastAPI, File, Form, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, Request, Response, UploadFile, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.formparsers import MultiPartParser
@@ -32,6 +32,7 @@ from starlette.formparsers import MultiPartParser
 from app.config import Settings, get_settings
 from app.errors import ProblemError, register_exception_handlers
 from app.inference import Predictor
+from app.streaming import handle_analyze
 from app.metrics import MetricsRegistry, build_record
 from app.models import AnalyzeResponse
 from app.observability import (
@@ -308,6 +309,23 @@ def create_app(
             )
         )
         return body
+
+    @app.websocket("/ws/analyze")
+    async def ws_analyze(websocket: WebSocket) -> None:
+        """Progressive analysis of streamed PCM16 (LLD §10, asyncapi.yaml)."""
+        # The lifespan may not have run (bare TestClient): stash a limiter
+        # then, so the session still shares one with later requests
+        # instead of bypassing admission control.
+        limiter = getattr(app.state, "limiter", None)
+        if limiter is None:
+            limiter = app.state.limiter = anyio.CapacityLimiter(s.max_concurrency)
+        await handle_analyze(
+            websocket,
+            predictor=p,
+            settings=s,
+            limiter=limiter,
+            registry=registry,
+        )
 
     if s.portal_enabled:
         # Metrics surface (LLD §15.3, ADR-0011). With PORTAL_ENABLED=false
