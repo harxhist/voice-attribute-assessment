@@ -1,0 +1,47 @@
+{
+  "uptime_s": 842.5,
+  "ready": true,
+  "window": 120,
+  "counters": {
+    "requests_total": 131,
+    "by_status": { "200": 128, "413": 1, "503": 2 },
+    "rejected": { "overloaded": 2, "model_loading": 0, "payload_too_large": 1 },
+    "estimator_errors": 0,
+    "estimator_timeouts": 0,
+    "decode_errors": 3,
+    "ws_sessions": 4
+  },
+  "latency_ms": {
+    "total": { "n": 120, "p50": 214, "p95": 341, "p99": 402, "max": 455 },
+    "decode": { "n": 120, "p50": 14, "p95": 27, "p99": 31, "max": 40 },
+    "quality": { "n": 120, "p50": 12, "p95": 19, "p99": 22, "max": 25 },
+    "age_gender": { "n": 114, "p50": 168, "p95": 262, "p99": 301, "max": 330 },
+    "language": { "n": 114, "p50": 61, "p95": 88, "p99": 97, "max": 104 }
+  },
+  "queue_wait_ms": { "n": 120, "p50": 0, "p95": 35, "p99": 80, "max": 120 },
+  "rtf": { "n": 120, "p50": 0.043, "p95": 0.068, "p99": 0.08, "max": 0.091 },
+  "throughput_rps_1m": 1.9,
+  "inflight": 1,
+  "quality": { "good": 92, "degraded": 22, "insufficient": 6 },
+  "reasons": { "low_snr": 15, "short_speech": 9, "no_speech": 3, "decode_error": 3, "narrowband": 2 },
+  "attributes": {
+    "gender": { "coverage": 0.93, "confidence_hist": [0, 0, 0, 0, 0, 0, 6, 14, 31, 55] },
+    "age_bracket": { "coverage": 0.71, "confidence_hist": [0, 0, 0, 7, 19, 33, 18, 4, 0, 0] },
+    "language": { "coverage": 0.86, "confidence_hist": [0, 0, 0, 0, 5, 9, 17, 25, 22, 20] }
+  },
+  "startup": {
+    "model_load_ms": { "vad": 140, "age_gender": 6200, "language": 2100 },
+    "time_to_ready_ms": 9400
+  },
+  "system": {
+    "rss_mb": 1480.5,
+    "cpu_count": 4,
+    "torch_threads": 2,
+    "quantized": true,
+    "models": {
+      "age_gender": "audeering wav2vec2-large-robust-6-ft-age-gender (int8)",
+      "language": "speechbrain lang-id-voxlingua107-ecapa",
+      "vad": "silero-vad 5"
+    }
+  }
+}
