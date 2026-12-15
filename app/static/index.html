@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voice attribute assessment</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main>
+    <h1>Voice attribute assessment</h1>
+    <p class="intro">
+      Record or upload a short audio clip to estimate the speaker&rsquo;s
+      gender, age bracket and language, with a confidence and an
+      audio-quality verdict. Audio is processed in memory only and is
+      never stored.
+    </p>
+
+    <p id="secure-note" class="note" hidden>
+      This page is not in a secure context: the microphone needs HTTPS or
+      localhost. Recording is disabled; uploading a file below still works.
+    </p>
+
+    <section class="card" aria-labelledby="record-heading">
+      <h2 id="record-heading">Record</h2>
+      <p class="hint">Up to 10 seconds; recording stops automatically.</p>
+      <div class="controls">
+        <button id="record-btn" type="button" aria-pressed="false">Record</button>
+        <span id="timer" class="timer" hidden>0:00 / 0:10</span>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="upload-heading">
+      <h2 id="upload-heading">Upload</h2>
+      <label class="hint" for="file-input">
+        Audio file (WAV, MP3, FLAC, OGG/Opus, WebM, MP4; up to 10 MB)
+      </label>
+      <div class="controls">
+        <input id="file-input" type="file" accept="audio/*">
+        <button id="analyze-btn" type="button">Analyze</button>
+      </div>
+    </section>
+
+    <p id="error-banner" class="error" role="alert" hidden></p>
+
+    <section id="result" class="card result" aria-live="polite" hidden>
+      <h2>Result</h2>
+      <p id="result-status" class="status" hidden></p>
+
+      <div class="attr" data-attr="gender">
+        <span class="attr-name">Gender</span>
+        <span class="attr-value" id="gender-value">&mdash;</span>
+        <meter id="gender-meter" min="0" max="1" low="0.4" high="0.7"
+               optimum="1" value="0">0%</meter>
+        <span class="attr-pct" id="gender-pct"></span>
+      </div>
+
+      <div class="attr" data-attr="age_bracket">
+        <span class="attr-name">Age bracket</span>
+        <span class="attr-value" id="age_bracket-value">&mdash;</span>
+        <meter id="age_bracket-meter" min="0" max="1" low="0.4" high="0.7"
+               optimum="1" value="0">0%</meter>
+        <span class="attr-pct" id="age_bracket-pct"></span>
+      </div>
+
+      <div class="attr" data-attr="language">
+        <span class="attr-name">Language</span>
+        <span class="attr-value" id="language-value">&mdash;</span>
+        <meter id="language-meter" min="0" max="1" low="0.4" high="0.7"
+               optimum="1" value="0">0%</meter>
+        <span class="attr-pct" id="language-pct"></span>
+      </div>
+
+      <p class="quality-line">
+        <span id="quality-badge" class="badge">&mdash;</span>
+        <span id="quality-meaning" class="quality-meaning"></span>
+      </p>
+      <p id="processing-line" class="meta"></p>
+      <p id="request-id-line" class="meta"></p>
+    </section>
+
+    <p class="portal-link"><a href="/portal">Metrics portal</a></p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
