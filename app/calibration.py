@@ -144,13 +144,28 @@ def language_to_probs(
     cal: Calibration,
     settings: Settings | None = None,
 ) -> AttributeProbs:
-    """Apply temperature scaling to VoxLingua107 log-posteriors."""
+    """Apply temperature scaling to VoxLingua107 log-posteriors, then the optional
+    LANGUAGE_CANDIDATES deployment prior (LLD §8.4): keep only the listed codes
+    and renormalise. Unknown codes are ignored; if none match, all 107 are kept."""
+    labels: tuple[str, ...] = raw.codes
     probs = _tempered_softmax_from_logits(raw.log_probs, cal.language_temperature)
+    wanted = _language_candidates(settings)
+    if wanted:
+        idx = [i for i, code in enumerate(labels) if code in wanted]
+        total = float(probs[idx].sum()) if idx else 0.0
+        if idx and total > 0.0:
+            labels = tuple(labels[i] for i in idx)
+            probs = probs[idx] / total
     return AttributeProbs(
-        labels=raw.codes,
+        labels=labels,
         probs=probs,
         abstain_labels=frozenset(),
     )
+
+
+def _language_candidates(settings: Settings | None) -> frozenset[str]:
+    raw = (settings.language_candidates if settings is not None else "") or ""
+    return frozenset(c.strip().lower() for c in raw.split(",") if c.strip())
 
 
 def to_probs(

@@ -174,3 +174,25 @@ def test_to_probs_dispatcher() -> None:
     assert to_probs(lang, cal, settings).labels == ("en", "hi")
     with pytest.raises(ValueError):
         to_probs(ag, cal, settings)
+
+
+def test_tc_p7_language_candidates_prior_restricts_and_renormalises() -> None:
+    """TC-P7: LANGUAGE_CANDIDATES keeps only the listed codes and renormalises."""
+    import numpy as np
+    from app.calibration import Calibration, language_to_probs
+    from app.config import Settings
+    from app.types import LanguageRaw
+
+    raw = LanguageRaw(codes=("en", "hi", "sq", "fr"), log_probs=np.log(np.array([0.30, 0.10, 0.40, 0.20])))
+    cal = Calibration()
+    open_probs = language_to_probs(raw, cal, Settings(language_candidates=""))
+    assert open_probs.labels[int(np.argmax(open_probs.probs))] == "sq"
+
+    prior = language_to_probs(raw, cal, Settings(language_candidates="en, hi ,FR"))
+    assert set(prior.labels) == {"en", "hi", "fr"}
+    assert abs(float(prior.probs.sum()) - 1.0) < 1e-9
+    assert prior.labels[int(np.argmax(prior.probs))] == "en"
+    assert abs(float(prior.probs[prior.labels.index("en")]) - 0.5) < 1e-9
+
+    no_match = language_to_probs(raw, cal, Settings(language_candidates="xx,yy"))
+    assert no_match.labels == raw.codes
