@@ -132,6 +132,8 @@ class Predictor:
         try:
             import torch
 
+            torch.backends.mkldnn.enabled = bool(self._settings.torch_mkldnn)
+
             torch.set_num_threads(self._settings.torch_threads)
 
             if self._vad is None:

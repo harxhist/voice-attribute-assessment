@@ -50,6 +50,9 @@ class SileroVAD:
             return []
 
         audio = torch.from_numpy(np.ascontiguousarray(x, dtype=np.float32))
+        # torch thread limits are per-thread under OpenMP: Silero is tiny, so run it on one
+        # thread in whichever worker thread calls it (otherwise it spawns one thread per core).
+        torch.set_num_threads(1)
         with self._lock:
             timestamps = get_speech_timestamps(
                 audio,

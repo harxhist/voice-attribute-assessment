@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     # Inference / runtime
     quantize_int8: bool = Field(default=False, validation_alias=AliasChoices("QUANTIZE_INT8", "quantize_int8"))
+    # oneDNN (mkldnn) is slower than the plain kernels for these models on Linux ARM (measured in the container).
+    torch_mkldnn: bool = Field(default=True, validation_alias=AliasChoices("TORCH_MKLDNN", "torch_mkldnn"))
     torch_threads_override: int | None = Field(default=None, validation_alias=AliasChoices("TORCH_THREADS", "torch_threads_override"))
     max_concurrency: int = Field(default=2, validation_alias=AliasChoices("MAX_CONCURRENCY", "max_concurrency"))
     queue_timeout_ms: int = Field(default=1000, validation_alias=AliasChoices("QUEUE_TIMEOUT_MS", "queue_timeout_ms"))
