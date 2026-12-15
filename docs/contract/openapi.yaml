@@ -473,7 +473,7 @@ components:
       description: Per-stage percentiles in ms. Stages absent from the sample are omitted; `total` is always present.
       required: [total]
       propertyNames:
-        enum: [total, decode, preprocess, quality, age_gender, language, policy]
+        enum: [total, decode, preprocess, quality, age_gender, language, gemini, policy]
       additionalProperties: { $ref: '#/components/schemas/Percentiles' }
     AttributeStats:
       type: object

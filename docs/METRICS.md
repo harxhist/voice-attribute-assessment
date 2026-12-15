@@ -22,7 +22,7 @@ The scripts write JSON into `reports/` (git-ignored, aggregates only). A missing
 | Metric | Definition | Unit | Source | Target | Justifies |
 |---|---|---|---|---|---|
 | `latency_ms.total` | Server `processing_ms`: p50 / p95 / p99 / max | ms | live, bench, load | **p95 < 500 on a 5 s clip** | The README latency requirement |
-| `latency_ms.<stage>` | `decode`, `preprocess`, `quality`, `age_gender`, `language`, `policy` | ms | live, bench | age_gender p95 < 300 | Where the time goes; 6-layer model vs 24-layer; int8 on or off |
+| `latency_ms.<stage>` | `decode`, `preprocess`, `quality`, `age_gender`, `language`, `gemini` (gateway backend), `policy` | ms | live, bench | age_gender p95 < 300 | Where the time goes; 6-layer model vs 24-layer; int8 on or off |
 | `rtf` | Real-time factor = `processing_ms / audio_ms` | ratio | live, bench | < 0.10 | Headroom for real-time use |
 | `queue_wait_ms` | Time spent waiting for the limiter | ms | live, load | p95 < 100 at nominal load | `MAX_CONCURRENCY` and `QUEUE_TIMEOUT_MS` tuning |
 | `throughput_rps_1m` | Completed requests per second over the last minute | req/s | live | n/a; observed | Capacity planning |
